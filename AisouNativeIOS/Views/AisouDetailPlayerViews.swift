@@ -96,8 +96,8 @@ struct DetailView: View {
                             Text(d.title)
                                 .font(.system(size: 20, weight: .heavy))
                                 .foregroundColor(AisouTheme.text)
-                            let meta = [d.year.map { String($0) }, d.area, d.typeName.isEmpty ? d.categoryName : d.typeName]
-                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                            let metaParts: [String?] = [d.year.map { String($0) }, d.area, d.typeName.isEmpty ? d.categoryName : d.typeName]
+                            let meta = metaParts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                             if !meta.isEmpty {
                                 Text(meta).font(.system(size: 12)).foregroundColor(AisouTheme.muted)
                             }
@@ -181,7 +181,8 @@ struct DetailView: View {
                             if !d.sources.isEmpty {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 8) {
-                                        ForEach(Array(d.sources.enumerated()), id: \.offset) { idx, src in
+                                        ForEach(d.sources.indices, id: \.self) { idx in
+                                            let src = d.sources[idx]
                                             ChipButton(title: src.label.isEmpty ? src.name : src.label, selected: sourceIndex == idx) {
                                                 sourceIndex = idx
                                             }
@@ -194,7 +195,8 @@ struct DetailView: View {
                             } else {
                                 Text("选集（共 \(episodes.count) 集）").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
                                 LazyVGrid(columns: episodeColumns, spacing: 8) {
-                                    ForEach(Array(episodes.enumerated()), id: \.offset) { idx, ep in
+                                    ForEach(episodes.indices, id: \.self) { idx in
+                                        let ep = episodes[idx]
                                         Button {
                                             onPlay(d, sourceIndex, idx)
                                         } label: {
@@ -390,7 +392,8 @@ struct PlayerView: View {
                             Text("切换线路").font(.system(size: 13, weight: .bold)).foregroundColor(AisouTheme.text)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
-                                    ForEach(Array(route.movie.sources.enumerated()), id: \.offset) { idx, src in
+                                    ForEach(route.movie.sources.indices, id: \.self) { idx in
+                                        let src = route.movie.sources[idx]
                                         ChipButton(title: src.label.isEmpty ? src.name : src.label, selected: sourceIndex == idx) {
                                             sourceIndex = idx
                                             let count = src.episodes.isEmpty ? route.movie.episodes.count : src.episodes.count
@@ -403,7 +406,8 @@ struct PlayerView: View {
 
                         Text("选集").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
                         LazyVGrid(columns: episodeColumns, spacing: 8) {
-                            ForEach(Array(episodes.enumerated()), id: \.offset) { idx, ep in
+                            ForEach(episodes.indices, id: \.self) { idx in
+                                let ep = episodes[idx]
                                 Button {
                                     episodeIndex = idx
                                 } label: {

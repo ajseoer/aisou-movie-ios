@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct AisouRootView: View {
     @EnvironmentObject var store: AisouStore
@@ -402,7 +403,8 @@ struct BrowseView: View {
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(sorts, id: \.0) { s in
+                        ForEach(sorts.indices, id: \.self) { idx in
+                            let s = sorts[idx]
                             ChipButton(title: s.1, selected: sort == s.0) { sort = s.0 }
                         }
                     }
