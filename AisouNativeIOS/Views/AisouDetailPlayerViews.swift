@@ -297,6 +297,7 @@ struct PlayerView: View {
     @State private var scrubTime: Double? = nil
     @State private var controlsVisible = true
     @State private var showSettings = false
+    @State private var isFullscreen = false
     @State private var hudText: String? = nil
     @State private var hudToken = 0
     @State private var lastInteraction = Date()
@@ -345,6 +346,7 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 0) {
+                if !isFullscreen {
                 HStack(spacing: 6) {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
@@ -377,57 +379,19 @@ struct PlayerView: View {
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
                 .background(Color.black)
-
-                ZStack {
-                    Color.black
-                    if isDirect && !playUrl.isEmpty {
-                        PlayerLayerView(player: player)
-                    } else if !playUrl.isEmpty {
-                        WebContainerView(urlString: playUrl)
-                    } else {
-                        Text("暂无可用播放地址").font(.system(size: 13)).foregroundColor(AisouTheme.muted)
-                    }
-
-                    if isDirect && !playUrl.isEmpty {
-                        gestureLayer
-                        if controlsVisible || !isPlaying {
-                            controlsLayer
-                        }
-                        if let text = hudText {
-                            hudView(text)
-                        }
-                        if let err = playerError {
-                            Text(err)
-                                .font(.system(size: 12))
-                                .foregroundColor(.white)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(Color.black.opacity(0.72))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                    } else if !playUrl.isEmpty {
-                        VStack {
-                            Spacer()
-                            HStack {
-                                Text("网页播放暂不支持手势/跳过，切换原生线路可用")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.black.opacity(0.55))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                Spacer()
-                            }
-                            .padding(8)
-                        }
-                    }
                 }
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .background(Color.black)
-                .clipped()
 
+                if isFullscreen {
+                    videoStage
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                } else {
+                    videoStage
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                }
+
+                if !isFullscreen {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(route.movie.title)
@@ -500,8 +464,10 @@ struct PlayerView: View {
                     }
                     .padding(14)
                 }
+                }
             }
         }
+        .statusBarHidden(isFullscreen)
         .onAppear {
             originalScreenBrightness = UIScreen.main.brightness
             player.allowsExternalPlayback = true
@@ -509,6 +475,10 @@ struct PlayerView: View {
             try? AVAudioSession.sharedInstance().setActive(true)
         }
         .onDisappear {
+            if isFullscreen {
+                isFullscreen = false
+                applyOrientation(landscape: false)
+            }
             player.pause()
             if let brightness = originalScreenBrightness {
                 UIScreen.main.brightness = brightness
@@ -535,6 +505,56 @@ struct PlayerView: View {
             )
             .presentationDetents([.medium, .large])
         }
+    }
+
+    private var videoStage: some View {
+        ZStack {
+            Color.black
+            if isDirect && !playUrl.isEmpty {
+                PlayerLayerView(player: player)
+            } else if !playUrl.isEmpty {
+                WebContainerView(urlString: playUrl)
+            } else {
+                Text("暂无可用播放地址").font(.system(size: 13)).foregroundColor(AisouTheme.muted)
+            }
+
+            if isDirect && !playUrl.isEmpty {
+                gestureLayer
+                if controlsVisible || !isPlaying {
+                    controlsLayer
+                }
+                if let text = hudText {
+                    hudView(text)
+                }
+                if let err = playerError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundColor(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.72))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            } else if !playUrl.isEmpty {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Text("网页播放暂不支持手势/跳过，切换原生线路可用")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.black.opacity(0.55))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Spacer()
+                    }
+                    .padding(8)
+                }
+            }
+        }
+        .background(Color.black)
+        .clipped()
     }
 
     private var gestureLayer: some View {
@@ -596,9 +616,41 @@ struct PlayerView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white)
                         .monospacedDigit()
+                    Button {
+                        toggleFullscreen()
+                    } label: {
+                        Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
+            }
+
+            if isFullscreen {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            showSettings = true
+                            lastInteraction = Date()
+                        } label: {
+                            Image(systemName: "gearshape.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 36, height: 36)
+                                .background(Color.black.opacity(0.42))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
             }
         }
     }
@@ -659,6 +711,23 @@ struct PlayerView: View {
         }
         dragMode = 0
         lastInteraction = Date()
+    }
+
+    private func toggleFullscreen() {
+        let next = !isFullscreen
+        isFullscreen = next
+        controlsVisible = true
+        lastInteraction = Date()
+        applyOrientation(landscape: next)
+    }
+
+    private func applyOrientation(landscape: Bool) {
+        let mask: UIInterfaceOrientationMask = landscape ? .landscapeRight : .portrait
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        guard let windowScene = scene else { return }
+        windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        windowScene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 
     private func togglePlay() {
