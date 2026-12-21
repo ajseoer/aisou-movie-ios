@@ -742,7 +742,7 @@ struct PlayerView: View {
         guard isDirect, duration > 1 else { return }
         if skipIntro && !introHandled {
             let intro = Double(introSeconds)
-            if intro > 0 && intro < duration - 5 {
+            if intro > 0 && intro < duration - 5 && duration > intro * 2 {
                 if currentTime < intro - 0.5 {
                     seek(to: intro)
                 }
@@ -753,7 +753,7 @@ struct PlayerView: View {
         }
         if skipOutro && !outroHandled {
             let outro = Double(outroSeconds)
-            if outro > 0 && outro < duration && duration > 60 {
+            if outro > 0 && outro < duration && duration > outro * 2 {
                 if currentTime >= duration - outro {
                     outroHandled = true
                     if episodeIndex < episodes.count - 1 {
