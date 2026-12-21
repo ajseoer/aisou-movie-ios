@@ -4,6 +4,7 @@ import UIKit
 struct AisouRootView: View {
     @EnvironmentObject var store: AisouStore
     @State private var tab = 0
+    @State private var browseCategory = "all"
     @State private var detailId: String? = nil
     @State private var playerRoute: PlayerRoute? = nil
     @State private var showAuth = false
@@ -28,10 +29,13 @@ struct AisouRootView: View {
                 )
             } else {
                 TabView(selection: $tab) {
-                    HomeView(onMovie: { detailId = $0 })
+                    HomeView(onMovie: { detailId = $0 }, onCategory: { key in
+                        browseCategory = key
+                        tab = 1
+                    })
                         .tabItem { Label("首页", systemImage: "house.fill") }
                         .tag(0)
-                    BrowseView(onMovie: { detailId = $0 })
+                    BrowseView(category: $browseCategory, onMovie: { detailId = $0 })
                         .tabItem { Label("分类", systemImage: "square.grid.2x2.fill") }
                         .tag(1)
                     SearchView(onMovie: { detailId = $0 })
@@ -64,7 +68,7 @@ struct AisouRootView: View {
                         .padding(.vertical, 10)
                         .background(Color(hex: 0x2A2F3A).opacity(0.96))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .padding(.bottom, playerRoute == nil ? 78 : 30)
+                        .padding(.bottom, (detailId == nil && playerRoute == nil) ? 78 : 30)
                 }
                 .transition(.opacity)
                 .allowsHitTesting(false)
@@ -91,6 +95,7 @@ struct AisouRootView: View {
 struct HomeView: View {
     @EnvironmentObject var store: AisouStore
     let onMovie: (String) -> Void
+    let onCategory: (String) -> Void
 
     var body: some View {
         ScrollView {
@@ -149,8 +154,7 @@ struct HomeView: View {
                         HStack(spacing: 8) {
                             ForEach(home.categories) { c in
                                 Button {
-                                    // 切到分类页通过底部栏；这里给出轻提示
-                                    store.showToast("在底部「分类」中查看：\(c.name)")
+                                    onCategory(c.key)
                                 } label: {
                                     Text(c.name)
                                         .font(.system(size: 13))
@@ -370,22 +374,32 @@ private struct WideCard: View {
 
 struct BrowseView: View {
     @EnvironmentObject var store: AisouStore
+    @Binding var category: String
     let onMovie: (String) -> Void
 
-    @State private var category = "all"
     @State private var sort = "time"
     @State private var items: [Movie] = []
     @State private var page = 1
     @State private var hasMore = false
     @State private var loading = false
     @State private var error: String? = nil
+    @State private var loadToken = UUID()
 
     private let sorts: [(String, String)] = [("time", "最新"), ("hits", "最热"), ("score", "高分")]
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     private var categories: [Category] {
+        let defaults = [
+            Category(key: "all", name: "全部"),
+            Category(key: "movie", name: "电影"),
+            Category(key: "series", name: "剧集"),
+            Category(key: "variety", name: "综艺"),
+            Category(key: "anime", name: "动漫"),
+            Category(key: "short", name: "短剧")
+        ]
         let cats = store.home?.categories ?? []
-        return cats.contains(where: { $0.key == "all" }) ? cats : [Category(key: "all", name: "全部")]
+        if cats.isEmpty { return defaults }
+        return cats.contains(where: { $0.key == "all" }) ? cats : [Category(key: "all", name: "全部")] + cats
     }
 
     var body: some View {
@@ -467,19 +481,28 @@ struct BrowseView: View {
     }
 
     private func load(reset: Bool) async {
-        if loading { return }
+        if !reset && loading { return }
+        let token = UUID()
+        loadToken = token
         loading = true
         error = nil
+        if reset {
+            items = []
+            page = 1
+            hasMore = false
+        }
         do {
             let p = reset ? 1 : page + 1
             let r = try await store.api.list(category: category, page: p, sort: sort)
+            guard loadToken == token else { return }
             items = reset ? r.items : items + r.items
             page = r.page
             hasMore = r.hasMore
         } catch {
+            guard loadToken == token else { return }
             self.error = (error as? ApiError)?.message ?? error.localizedDescription
         }
-        loading = false
+        if loadToken == token { loading = false }
     }
 }
 
@@ -494,6 +517,7 @@ struct SearchView: View {
     @State private var searched = false
     @State private var loading = false
     @State private var error: String? = nil
+    @State private var searchToken = UUID()
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
@@ -563,17 +587,22 @@ struct SearchView: View {
 
     private func doSearch() async {
         let wd = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if wd.isEmpty || loading { return }
+        if wd.isEmpty { return }
+        let token = UUID()
+        searchToken = token
         loading = true
         searched = true
         error = nil
         do {
-            items = try await store.api.search(wd: wd).items
+            let result = try await store.api.search(wd: wd).items
+            guard searchToken == token else { return }
+            items = result
         } catch {
+            guard searchToken == token else { return }
             self.error = (error as? ApiError)?.message ?? error.localizedDescription
             items = []
         }
-        loading = false
+        if searchToken == token { loading = false }
     }
 }
 

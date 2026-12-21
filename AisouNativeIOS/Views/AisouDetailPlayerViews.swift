@@ -18,6 +18,7 @@ struct DetailView: View {
     @State private var error: String? = nil
     @State private var favorite = false
     @State private var sourceIndex = 0
+    @State private var reloadKey = 0
 
     private let episodeColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
@@ -44,7 +45,7 @@ struct DetailView: View {
                 }
             }
         }
-        .task(id: "\(movieId)|\(store.loggedIn)") {
+        .task(id: "\(movieId)|\(store.loggedIn)|\(reloadKey)") {
             await load()
         }
     }
@@ -157,7 +158,10 @@ struct DetailView: View {
                                 .font(.system(size: 12)).foregroundColor(AisouTheme.muted).multilineTextAlignment(.center)
                             Button {
                                 if store.loggedIn {
-                                    Task { await store.refreshMember() }
+                                    Task {
+                                        await store.refreshMember()
+                                        reloadKey += 1
+                                    }
                                 } else {
                                     onNeedLogin()
                                 }
@@ -215,12 +219,17 @@ struct DetailView: View {
                                         .buttonStyle(.plain)
                                     }
                                 }
+                                let lastHistory = store.local.history().first(where: { $0.movieId == movieId })
+                                let resumeEpisode: Int = {
+                                    guard let h = lastHistory, h.sourceIndex == sourceIndex else { return 0 }
+                                    return min(max(h.episodeIndex, 0), max(episodes.count - 1, 0))
+                                }()
                                 Button {
-                                    onPlay(d, sourceIndex, 0)
+                                    onPlay(d, sourceIndex, resumeEpisode)
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: "play.fill")
-                                        Text("立即播放 \(episodes.first?.name ?? "")")
+                                        Text(resumeEpisode > 0 ? "继续播放 \(episodes.indices.contains(resumeEpisode) ? episodes[resumeEpisode].name : "")" : "立即播放 \(episodes.first?.name ?? "")")
                                             .font(.system(size: 15, weight: .bold))
                                     }
                                     .foregroundColor(.white)
@@ -267,9 +276,14 @@ struct DetailView: View {
         loading = true
         error = nil
         do {
-            let (d, _) = try await store.api.detail(id: movieId)
+            let (d, member) = try await store.api.detail(id: movieId)
             detail = d
-            sourceIndex = 0
+            if let member = member { store.member = member }
+            if let h = store.local.history().first(where: { $0.movieId == movieId }), d.sources.indices.contains(h.sourceIndex) {
+                sourceIndex = h.sourceIndex
+            } else {
+                sourceIndex = 0
+            }
             favorite = store.local.isFavorite(movieId)
         } catch {
             self.error = (error as? ApiError)?.message ?? error.localizedDescription
@@ -1011,6 +1025,12 @@ struct PlayerSettingsSheet: View {
 struct WebContainerView: UIViewRepresentable {
     let urlString: String
 
+    final class Coordinator {
+        var lastLoadedURL: String?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> WKWebView {
         let webView = WKWebView()
         webView.scrollView.isScrollEnabled = true
@@ -1020,9 +1040,9 @@ struct WebContainerView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        guard context.coordinator.lastLoadedURL != urlString else { return }
         guard let url = URL(string: urlString) else { return }
-        if uiView.url?.absoluteString != urlString {
-            uiView.load(URLRequest(url: url))
-        }
+        context.coordinator.lastLoadedURL = urlString
+        uiView.load(URLRequest(url: url))
     }
 }
