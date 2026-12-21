@@ -144,5 +144,62 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "3.0.0"
+    static let appVersion = "3.0.1"
+    static let appBuild = 31
+}
+
+struct AppUpdateInfo: Decodable {
+    let versionName: String?
+    let versionCode: Int?
+    let androidUrl: String?
+    let iosUrl: String?
+    let notes: String?
+    let updatedAt: String?
+    let pageUrl: String?
+}
+
+enum AppUpdate {
+    static let latestURL = "https://movie.ainiseo.com/app/latest.json"
+    static let downloadPage = "https://movie.ainiseo.com/app/"
+
+    static func fetch() async -> AppUpdateInfo? {
+        let ts = Int(Date().timeIntervalSince1970 * 1000)
+        guard let url = URL(string: "\(latestURL)?t=\(ts)") else { return nil }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.timeoutInterval = 8
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        do {
+            let (data, _) = try await URLSession.shared.data(for: request)
+            return try JSONDecoder().decode(AppUpdateInfo.self, from: data)
+        } catch {
+            return nil
+        }
+    }
+
+    static func hasUpdate(_ info: AppUpdateInfo?) -> Bool {
+        guard let info = info else { return false }
+        if let code = info.versionCode, code > AisouConstants.appBuild { return true }
+        if let name = info.versionName, compareVersion(name, AisouConstants.appVersion) > 0 { return true }
+        return false
+    }
+
+    static func openURL(_ info: AppUpdateInfo?) -> URL? {
+        let direct = (info?.iosUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if direct.lowercased().hasPrefix("http"), let u = URL(string: direct) { return u }
+        let page = (info?.pageUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return URL(string: page.isEmpty ? downloadPage : page)
+    }
+
+    private static func compareVersion(_ a: String, _ b: String) -> Int {
+        let pa = a.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "v", with: "", options: .caseInsensitive).split(separator: ".").map { Int($0) ?? 0 }
+        let pb = b.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "v", with: "", options: .caseInsensitive).split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(pa.count, pb.count)
+        for i in 0..<count {
+            let x = i < pa.count ? pa[i] : 0
+            let y = i < pb.count ? pb[i] : 0
+            if x != y { return x < y ? -1 : 1 }
+        }
+        return 0
+    }
 }

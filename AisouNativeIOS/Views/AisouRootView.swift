@@ -668,6 +668,9 @@ struct ProfileView: View {
     let onLogin: () -> Void
     let onLibrary: () -> Void
     @State private var showInfo = false
+    @State private var updateInfo: AppUpdateInfo? = nil
+    @State private var checkingUpdate = false
+    @State private var checkMessage: String? = nil
 
     var body: some View {
         ScrollView {
@@ -687,24 +690,96 @@ struct ProfileView: View {
                 VStack(spacing: 10) {
                     profileRow("我的收藏与观看历史") { onLibrary() }
                     profileRow("会员说明") { showInfo = true }
-                    profileRow("关于爱搜影视") { showInfo = true }
+                    profileRow("检查更新", trailing: checkTrailing) {
+                        Task { await refreshUpdate(manual: true) }
+                    }
                 }
                 .padding(.horizontal, 16)
 
-                Text("爱搜影视 \(AisouConstants.appVersion) · 原生客户端\n电影 / 剧集 / 综艺 / 动漫 / 短剧")
+                HStack(spacing: 8) {
+                    Text("爱搜影视 \(AisouConstants.appVersion) · 原生客户端")
+                        .font(.system(size: 11))
+                        .foregroundColor(AisouTheme.faint)
+                    if let info = updateInfo, AppUpdate.hasUpdate(info) {
+                        Button {
+                            openUpdate()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("提示更新").font(.system(size: 10, weight: .bold))
+                                if let v = info.versionName, !v.isEmpty {
+                                    Text("v\(v)").font(.system(size: 10))
+                                }
+                            }
+                            .foregroundColor(AisouTheme.warm)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(AisouTheme.warm.opacity(0.16))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+                Text("电影 / 剧集 / 综艺 / 动漫 / 短剧")
                     .font(.system(size: 11))
                     .foregroundColor(AisouTheme.faint)
                     .padding(.horizontal, 20)
-                    .padding(.top, 6)
                 Spacer(minLength: 24)
             }
         }
         .background(AisouTheme.bg)
+        .task {
+            while !Task.isCancelled {
+                await refreshUpdate(manual: false)
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
+        }
         .alert("会员说明", isPresented: $showInfo) {
             Button("知道了", role: .cancel) {}
         } message: {
             Text("爱搜影视会员可解锁全部影片播放源与剧集。请注册账号后联系管理员开通会员；开通后在本页点击「刷新会员信息」即可生效。")
         }
+    }
+
+    private var checkTrailing: String {
+        if checkingUpdate { return "检查中…" }
+        if let info = updateInfo, AppUpdate.hasUpdate(info) {
+            let v = info.versionName ?? ""
+            return v.isEmpty ? "发现新版本" : "发现新版本 \(v)"
+        }
+        return checkMessage ?? ""
+    }
+
+    private func openUpdate() {
+        if let url = AppUpdate.openURL(updateInfo) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    @MainActor
+    private func refreshUpdate(manual: Bool) async {
+        if checkingUpdate && manual { return }
+        if manual {
+            checkingUpdate = true
+            checkMessage = nil
+        }
+        let info = await AppUpdate.fetch()
+        if let info = info {
+            updateInfo = info
+            if manual {
+                if AppUpdate.hasUpdate(info) {
+                    checkingUpdate = false
+                    openUpdate()
+                    return
+                } else {
+                    checkMessage = "已是最新版本"
+                }
+            }
+        } else if manual {
+            checkMessage = "检查失败，请稍后重试"
+        }
+        checkingUpdate = false
     }
 
     private var guestCard: some View {
@@ -795,11 +870,17 @@ struct ProfileView: View {
         .padding(.horizontal, 16)
     }
 
-    private func profileRow(_ title: String, action: @escaping () -> Void) -> some View {
+    private func profileRow(_ title: String, trailing: String = "", action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
                 Text(title).font(.system(size: 14)).foregroundColor(AisouTheme.text)
                 Spacer()
+                if !trailing.isEmpty {
+                    Text(trailing)
+                        .font(.system(size: 11))
+                        .foregroundColor(trailing.hasPrefix("发现新版本") ? AisouTheme.warm : AisouTheme.muted)
+                        .padding(.trailing, 4)
+                }
                 Text("›").font(.system(size: 18)).foregroundColor(AisouTheme.faint)
             }
             .padding(.horizontal, 14)
