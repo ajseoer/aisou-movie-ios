@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 struct TypeOption: Codable, Hashable, Identifiable {
     var id: Int
@@ -269,8 +269,8 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "4.0.0"
-    static let appBuild = 40
+    static let appVersion = "4.0.1"
+    static let appBuild = 41
     static let wechat = "aisoboke"
 }
 

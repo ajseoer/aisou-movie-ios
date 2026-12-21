@@ -367,15 +367,30 @@ struct HomeView: View {
     let onGbook: () -> Void
 
     @State private var offsets: [String: Int] = [:]
+    @State private var showCopyright = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("爱搜影视")
-                            .font(.system(size: 24, weight: .heavy))
-                            .foregroundColor(AisouTheme.text)
+                        HStack(spacing: 8) {
+                            Text("爱搜影视")
+                                .font(.system(size: 24, weight: .heavy))
+                                .foregroundColor(AisouTheme.text)
+                            Button {
+                                showCopyright = true
+                            } label: {
+                                Text("版权更新提示")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(AisouTheme.gold)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(AisouTheme.gold.opacity(0.16))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
                         Text("电影 · 剧集 · 综艺 · 动漫 · 资讯")
                             .font(.system(size: 11))
                             .foregroundColor(AisouTheme.faint)
@@ -534,6 +549,11 @@ struct HomeView: View {
             }
         }
         .background(AisouTheme.bg)
+        .alert("版权更新提示", isPresented: $showCopyright) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("本站所有影片资料与播放资源均来自互联网公开引用站点，仅供学习交流，版权归原作者及版权方所有。如内容涉及侵权，请联系管理员（微信：aisoboke）删除处理。\n\n影片、榜单、专题、资讯与求片留言内容随爱搜电影网实时同步更新。")
+        }
     }
 }
 
