@@ -111,3 +111,36 @@ struct AisouTextField: View {
         }
     }
 }
+
+func aisouFormatDate(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let ts = TimeInterval(trimmed), ts > 0 else { return trimmed }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "zh_CN")
+    formatter.dateFormat = "yyyy-MM-dd"
+    return formatter.string(from: Date(timeIntervalSince1970: ts))
+}
+
+func aisouFormatHits(_ hits: Int) -> String {
+    if hits >= 10000 {
+        let v = (Double(hits) / 1000.0).rounded() / 10.0
+        return "\(v)万"
+    }
+    return String(hits)
+}
+
+func aisouMovieMeta(_ m: Movie) -> String {
+    var parts: [String] = []
+    if let year = m.year { parts.append(String(year)) }
+    if let area = m.area, !area.isEmpty { parts.append(area) }
+    if !m.genres.isEmpty {
+        parts.append(m.genres.prefix(2).joined(separator: " "))
+    } else if !m.typeName.isEmpty {
+        parts.append(m.typeName)
+    }
+    return parts.joined(separator: " · ")
+}
+
+func aisouPlayableSources(_ d: MovieDetail) -> [Source] {
+    d.playableSources()
+}

@@ -39,10 +39,11 @@ final class AisouLocalStore {
     }
 
     func addHistory(_ detail: MovieDetail, sourceIndex: Int, episodeIndex: Int) {
+        let sources = detail.playableSources()
         let ep: Episode? = {
-            if detail.sources.indices.contains(sourceIndex),
-               detail.sources[sourceIndex].episodes.indices.contains(episodeIndex) {
-                return detail.sources[sourceIndex].episodes[episodeIndex]
+            if sources.indices.contains(sourceIndex),
+               sources[sourceIndex].episodes.indices.contains(episodeIndex) {
+                return sources[sourceIndex].episodes[episodeIndex]
             }
             return detail.episodes.indices.contains(episodeIndex) ? detail.episodes[episodeIndex] : nil
         }()
@@ -57,6 +58,22 @@ final class AisouLocalStore {
 
     func clearHistory() {
         defaults.removeObject(forKey: "aisou_history")
+    }
+
+    func searchHistory() -> [String] {
+        (defaults.stringArray(forKey: "aisou_search_history") ?? []).filter { !$0.isEmpty }
+    }
+
+    func addSearch(_ word: String) {
+        let w = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        if w.isEmpty { return }
+        var list = searchHistory().filter { $0 != w }
+        list.insert(w, at: 0)
+        defaults.set(Array(list.prefix(12)), forKey: "aisou_search_history")
+    }
+
+    func clearSearchHistory() {
+        defaults.removeObject(forKey: "aisou_search_history")
     }
 }
 

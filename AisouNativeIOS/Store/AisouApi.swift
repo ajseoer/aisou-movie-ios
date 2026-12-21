@@ -26,22 +26,52 @@ final class AisouApi {
 
     func home() async throws -> HomeData {
         let r = try await request("home")
+        var hot: [String] = []
+        for v in (r["hotSearch"] as? [Any] ?? []) {
+            let s = str(v).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !s.isEmpty { hot.append(s) }
+        }
         return HomeData(
             featured: parseMovies(r["featured"] as? [[String: Any]]),
             sections: parseSections(r["sections"] as? [[String: Any]]),
-            categories: parseCategories(r["categories"] as? [[String: Any]])
+            categories: parseCategories(r["categories"] as? [[String: Any]]),
+            hotSearch: hot
         )
     }
 
-    func list(category: String, page: Int, sort: String, wd: String = "") async throws -> PageResult {
-        let r = try await request("list", params: ["category": category, "page": String(page), "limit": "24", "sort": sort, "wd": wd])
+    func filters(category: String) async throws -> FiltersData {
+        let r = try await request("filters", params: ["category": category])
+        let types = parseTypeOptions(r["types"] as? [[String: Any]])
+        let areas = (r["areas"] as? [[String: Any]] ?? []).compactMap { o -> FilterOption? in
+            let key = str(o["key"])
+            let name = str(o["name"], fallback: key)
+            return FilterOption(key: key, name: name)
+        }
+        let sorts = (r["sorts"] as? [[String: Any]] ?? []).compactMap { o -> FilterOption? in
+            let key = str(o["key"])
+            let name = str(o["name"], fallback: key)
+            return FilterOption(key: key, name: name)
+        }
+        return FiltersData(types: types, areas: areas, sorts: sorts)
+    }
+
+    func list(category: String, typeId: Int = 0, area: String = "", sort: String = "time", page: Int = 1, limit: Int = 24) async throws -> PageResult {
+        var params: [String: String] = [
+            "category": category,
+            "page": String(page),
+            "limit": String(limit),
+            "sort": sort
+        ]
+        if typeId > 0 { params["type"] = String(typeId) }
+        if !area.isEmpty { params["area"] = area }
+        let r = try await request("list", params: params)
         return PageResult(items: parseMovies(r["items"] as? [[String: Any]]),
                           page: intValue(r["page"]) ?? page,
                           hasMore: boolValue(r["hasMore"]))
     }
 
-    func search(wd: String, page: Int = 1) async throws -> PageResult {
-        let r = try await request("search", params: ["wd": wd, "page": String(page), "limit": "24"])
+    func search(wd: String, page: Int = 1, limit: Int = 24) async throws -> PageResult {
+        let r = try await request("search", params: ["wd": wd, "page": String(page), "limit": String(limit)])
         return PageResult(items: parseMovies(r["items"] as? [[String: Any]]),
                           page: intValue(r["page"]) ?? page,
                           hasMore: boolValue(r["hasMore"]))
@@ -58,6 +88,61 @@ final class AisouApi {
             saveMember(parsed)
         }
         return (detail, member)
+    }
+
+    func rank() async throws -> [RankSection] {
+        let r = try await request("rank")
+        return (r["sections"] as? [[String: Any]] ?? []).map { o in
+            RankSection(key: str(o["key"]), name: str(o["name"]), title: str(o["title"]),
+                        items: parseMovies(o["items"] as? [[String: Any]]))
+        }
+    }
+
+    func news(page: Int = 1, limit: Int = 20) async throws -> NewsPage {
+        let r = try await request("news", params: ["page": String(page), "limit": String(limit)])
+        let items = (r["items"] as? [[String: Any]] ?? []).map { parseNewsItem($0) }
+        return NewsPage(items: items, page: intValue(r["page"]) ?? page,
+                        hasMore: boolValue(r["hasMore"]), total: intValue(r["total"]) ?? 0)
+    }
+
+    func newsDetail(id: String) async throws -> NewsArticle {
+        let r = try await request("news_detail", params: ["id": id])
+        guard let o = r["article"] as? [String: Any] else { throw ApiError("资讯不存在") }
+        return parseNewsArticle(o)
+    }
+
+    func topics() async throws -> [Topic] {
+        let r = try await request("topics")
+        return (r["items"] as? [[String: Any]] ?? []).map { parseTopic($0) }
+    }
+
+    func topic(id: String) async throws -> Topic {
+        let r = try await request("topic", params: ["id": id])
+        guard let o = r["topic"] as? [String: Any] else { throw ApiError("专题不存在") }
+        return parseTopic(o)
+    }
+
+    func gbook(page: Int = 1, limit: Int = 20) async throws -> GbookPage {
+        let r = try await request("gbook", params: ["page": String(page), "limit": String(limit)])
+        let items = (r["items"] as? [[String: Any]] ?? []).map { o -> GbookMessage in
+            GbookMessage(id: str(o["id"]),
+                         name: str(o["name"]).isEmpty ? "影迷" : str(o["name"]),
+                         content: str(o["content"]),
+                         timeText: str(o["timeText"]),
+                         reply: str(o["reply"]),
+                         replyTimeText: str(o["replyTimeText"]))
+        }
+        return GbookPage(items: items, page: intValue(r["page"]) ?? page,
+                         hasMore: boolValue(r["hasMore"]), total: intValue(r["total"]) ?? 0,
+                         notice: str(r["notice"]))
+    }
+
+    func gbookAdd(name: String, content: String) async throws -> String {
+        let r = try await request("gbook_add", body: [
+            "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "content": content.trimmingCharacters(in: .whitespacesAndNewlines)
+        ])
+        return str(r["message"], fallback: "留言已提交")
     }
 
     func login(account: String, password: String) async throws -> Member {
@@ -143,13 +228,22 @@ final class AisouApi {
         }
     }
 
-    private func parseCategories(_ arr: [[String: Any]]?) -> [Category] {
-        var out: [Category] = [Category(key: "all", name: "全部")]
-        (arr ?? []).forEach { o in
-            let key = str(o["key"])
-            if !key.isEmpty { out.append(Category(key: key, name: str(o["name"], fallback: key))) }
+    private func parseTypeOptions(_ arr: [[String: Any]]?) -> [TypeOption] {
+        (arr ?? []).compactMap { o in
+            let name = str(o["name"]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty { return nil }
+            return TypeOption(id: intValue(o["id"]) ?? 0, name: name)
         }
-        return out
+    }
+
+    private func parseCategories(_ arr: [[String: Any]]?) -> [Category] {
+        (arr ?? []).compactMap { o in
+            let key = str(o["key"])
+            if key.isEmpty { return nil }
+            return Category(key: key, name: str(o["name"], fallback: key),
+                            rootId: intValue(o["rootId"]) ?? 0,
+                            subtypes: parseTypeOptions(o["subtypes"] as? [[String: Any]]))
+        }
     }
 
     private func parseMovies(_ arr: [[String: Any]]?) -> [Movie] {
@@ -174,7 +268,9 @@ final class AisouApi {
             genres: stringList(o["genres"]),
             synopsis: str(o["synopsis"]),
             hits: intValue(o["hits"]) ?? 0,
-            updatedAt: str(o["updatedAt"])
+            updatedAt: str(o["updatedAt"]),
+            typeId: intValue(o["typeId"]),
+            rank: intValue(o["rank"])
         )
     }
 
@@ -222,7 +318,8 @@ final class AisouApi {
             hasDirectPlayback: boolValue(o["hasDirectPlayback"]),
             sources: sources,
             episodes: parseEpisodes(o["episodes"] as? [[String: Any]]),
-            related: parseMovies(o["related"] as? [[String: Any]])
+            related: parseMovies(o["related"] as? [[String: Any]]),
+            typeId: intValue(o["typeId"]) ?? 0
         )
     }
 
@@ -238,6 +335,61 @@ final class AisouApi {
             daysLeft: intValue(o["daysLeft"]),
             createdAt: str(o["createdAt"]),
             lastLoginAt: (o["lastLoginAt"] as? String)?.nonEmpty
+        )
+    }
+
+    private func parseNewsItem(_ o: [String: Any]) -> NewsItem {
+        NewsItem(
+            id: str(o["id"]),
+            title: str(o["title"]),
+            blurb: str(o["blurb"]),
+            poster: str(o["poster"]),
+            source: str(o["source"]),
+            author: str(o["author"]),
+            time: doubleValue(o["time"]) ?? 0,
+            timeText: str(o["timeText"]),
+            hits: intValue(o["hits"]) ?? 0,
+            tags: stringList(o["tags"])
+        )
+    }
+
+    private func parseArticleRef(_ o: [String: Any]?) -> ArticleRef? {
+        guard let o = o else { return nil }
+        let id = str(o["id"])
+        if id.isEmpty { return nil }
+        return ArticleRef(id: id, title: str(o["title"]))
+    }
+
+    private func parseNewsArticle(_ o: [String: Any]) -> NewsArticle {
+        NewsArticle(
+            id: str(o["id"]),
+            title: str(o["title"]),
+            blurb: str(o["blurb"]),
+            poster: str(o["poster"]),
+            source: str(o["source"]),
+            author: str(o["author"]),
+            timeText: str(o["timeText"]),
+            tags: stringList(o["tags"]),
+            paragraphs: stringList(o["paragraphs"]),
+            relatedMovies: parseMovies(o["relatedMovies"] as? [[String: Any]]),
+            prev: parseArticleRef(o["prev"] as? [String: Any]),
+            next: parseArticleRef(o["next"] as? [String: Any])
+        )
+    }
+
+    private func parseTopic(_ o: [String: Any]) -> Topic {
+        Topic(
+            id: str(o["id"]),
+            name: str(o["name"]),
+            subtitle: str(o["subtitle"]),
+            blurb: str(o["blurb"]),
+            remarks: str(o["remarks"]),
+            poster: str(o["poster"]),
+            timeText: str(o["timeText"]),
+            hits: intValue(o["hits"]) ?? 0,
+            count: intValue(o["count"]) ?? 0,
+            paragraphs: stringList(o["paragraphs"]),
+            movies: parseMovies(o["movies"] as? [[String: Any]])
         )
     }
 

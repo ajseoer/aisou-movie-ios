@@ -2,7 +2,6 @@ import SwiftUI
 import AVKit
 import AVFoundation
 import Combine
-import WebKit
 
 struct DetailView: View {
     @EnvironmentObject var store: AisouStore
@@ -19,21 +18,15 @@ struct DetailView: View {
     @State private var favorite = false
     @State private var sourceIndex = 0
     @State private var reloadKey = 0
+    @State private var synopsisExpanded = false
 
     private let episodeColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-
-    private var episodes: [Episode] {
-        guard let d = detail else { return [] }
-        if d.sources.indices.contains(sourceIndex), !d.sources[sourceIndex].episodes.isEmpty {
-            return d.sources[sourceIndex].episodes
-        }
-        return d.episodes
-    }
+    private let relatedColumns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
         ZStack {
             AisouTheme.bg.ignoresSafeArea()
-            if loading {
+            if loading && detail == nil {
                 ProgressView().tint(AisouTheme.accent)
             } else if let d = detail {
                 content(d)
@@ -51,7 +44,16 @@ struct DetailView: View {
     }
 
     private func content(_ d: MovieDetail) -> some View {
-        VStack(spacing: 0) {
+        let sources = d.playableSources()
+        let episodes: [Episode] = sources.indices.contains(sourceIndex) ? sources[sourceIndex].episodes : []
+        let lastHistory = store.local.history().first(where: { $0.movieId == d.id })
+        let hasResume = lastHistory != nil && lastHistory?.sourceIndex == sourceIndex
+        let resumeEpisode: Int = {
+            guard hasResume, let h = lastHistory, !episodes.isEmpty else { return 0 }
+            return min(max(h.episodeIndex, 0), episodes.count - 1)
+        }()
+        let synopsis = d.content.isEmpty ? d.blurb : d.content
+        return VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
@@ -59,10 +61,10 @@ struct DetailView: View {
                         .foregroundColor(AisouTheme.text)
                         .frame(width: 40, height: 40)
                 }
-                Text(d.title)
+                .buttonStyle(.plain)
+                Text("影片详情")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(AisouTheme.text)
-                    .lineLimit(1)
                 Spacer()
                 Button {
                     let added = store.toggleFavorite(d.toMovie())
@@ -74,88 +76,81 @@ struct DetailView: View {
                         .foregroundColor(favorite ? AisouTheme.accent : AisouTheme.text)
                         .frame(width: 40, height: 40)
                 }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 6)
             .padding(.top, 4)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ZStack(alignment: .bottomLeading) {
+                    ZStack(alignment: .bottom) {
                         RemoteImage(url: d.backdrop.isEmpty ? d.poster : d.backdrop)
-                            .frame(height: 210)
+                            .frame(height: 190)
                             .frame(maxWidth: .infinity)
                             .clipped()
-                        LinearGradient(colors: [.clear, AisouTheme.bg.opacity(0.9)], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 120)
+                        LinearGradient(colors: [.clear, AisouTheme.bg.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 110)
                     }
-                    .frame(height: 210)
+                    .frame(height: 190)
                     .clipped()
 
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: 14) {
                         RemoteImage(url: d.poster)
                             .frame(width: 104, height: 148)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text(d.title)
-                                .font(.system(size: 20, weight: .heavy))
+                                .font(.system(size: 19, weight: .heavy))
                                 .foregroundColor(AisouTheme.text)
-                            let metaParts: [String?] = [d.year.map { String($0) }, d.area, d.typeName.isEmpty ? d.categoryName : d.typeName]
+                            HStack(spacing: 8) {
+                                if let score = d.score, score > 0 {
+                                    Text("评分 " + String(format: "%.1f", score))
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(AisouTheme.gold)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(AisouTheme.gold.opacity(0.16))
+                                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                }
+                                if !d.remarks.isEmpty {
+                                    Text(d.remarks)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(AisouTheme.muted)
+                                        .lineLimit(1)
+                                }
+                            }
+                            let metaParts: [String?] = [d.typeName.isEmpty ? d.categoryName : d.typeName, d.year.map { String($0) }, d.area, d.language]
                             let meta = metaParts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                             if !meta.isEmpty {
-                                Text(meta).font(.system(size: 12)).foregroundColor(AisouTheme.muted)
+                                Text(meta).font(.system(size: 12)).foregroundColor(AisouTheme.muted).lineLimit(2)
                             }
-                            if !d.remarks.isEmpty {
-                                Text(d.remarks).font(.system(size: 12)).foregroundColor(AisouTheme.warm)
+                            let updated = aisouFormatDate(d.updatedAt)
+                            if !updated.isEmpty {
+                                Text("更新：\(updated)").font(.system(size: 11)).foregroundColor(AisouTheme.faint)
                             }
-                            if let score = d.score, score > 0 {
-                                Text("评分 \(String(format: "%.1f", score))")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(AisouTheme.gold)
-                            }
-                            if let director = d.director, !director.isEmpty {
-                                Text("导演：\(director)").font(.system(size: 11)).foregroundColor(AisouTheme.muted).lineLimit(1)
-                            }
-                            if !d.actors.isEmpty {
-                                Text("主演：\(d.actors.prefix(4).joined(separator: " / "))")
-                                    .font(.system(size: 11)).foregroundColor(AisouTheme.muted).lineLimit(2)
+                            if !d.genres.isEmpty {
+                                Text(d.genres.prefix(5).joined(separator: " · "))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(AisouTheme.faint)
+                                    .lineLimit(2)
                             }
                         }
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 16)
 
-                    if !d.genres.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(d.genres, id: \.self) { g in
-                                    Text(g)
-                                        .font(.system(size: 11))
-                                        .foregroundColor(AisouTheme.muted)
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .background(AisouTheme.surface2)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                        }
-                    }
-
-                    let intro = d.content.isEmpty ? d.blurb : d.content
-                    if !intro.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("剧情简介").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
-                            Text(intro).font(.system(size: 13)).foregroundColor(AisouTheme.muted).lineSpacing(5)
-                        }
-                        .padding(.horizontal, 16)
-                    }
-
                     if d.locked {
                         VStack(spacing: 8) {
-                            Image(systemName: "lock.fill").font(.system(size: 28)).foregroundColor(AisouTheme.gold)
-                            Text("会员专享").font(.system(size: 16, weight: .bold)).foregroundColor(AisouTheme.text)
+                            HStack(spacing: 6) {
+                                Image(systemName: "lock.fill").foregroundColor(AisouTheme.gold)
+                                Text("会员专享影片").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
+                            }
                             Text(d.lockReason ?? "会员专享：请注册并联系管理员开通会员后观看")
                                 .font(.system(size: 12)).foregroundColor(AisouTheme.muted).multilineTextAlignment(.center)
+                            if store.loggedIn {
+                                Text("当前账号：\(store.member?.account ?? "") · 开通会员后点击刷新")
+                                    .font(.system(size: 11)).foregroundColor(AisouTheme.faint)
+                            }
                             Button {
                                 if store.loggedIn {
                                     Task {
@@ -166,10 +161,10 @@ struct DetailView: View {
                                     onNeedLogin()
                                 }
                             } label: {
-                                Text(store.loggedIn ? "刷新会员信息" : "登录 / 注册后查看会员权益")
+                                Text(store.loggedIn ? "刷新会员状态" : "登录 / 注册")
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundColor(.white)
-                                    .padding(.horizontal, 18)
+                                    .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
                                     .background(AisouTheme.accent)
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -178,69 +173,133 @@ struct DetailView: View {
                             .padding(.top, 4)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(18)
+                        .padding(14)
                         .aisouCard()
                         .padding(.horizontal, 16)
+                    } else if sources.isEmpty {
+                        Text("该影片暂无可用的原生播放线路")
+                            .font(.system(size: 13))
+                            .foregroundColor(AisouTheme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .aisouCard()
+                            .padding(.horizontal, 16)
                     } else {
+                        let resumeName = episodes.indices.contains(resumeEpisode) ? episodes[resumeEpisode].name : ""
+                        let playLabel = hasResume ? (resumeName.isEmpty ? "继续播放" : "继续播放 \(resumeName)") : "立即播放"
+                        VStack(spacing: 10) {
+                            Button {
+                                onPlay(d, sourceIndex, resumeEpisode)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "play.fill")
+                                    Text(playLabel).font(.system(size: 15, weight: .bold))
+                                }
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(AisouTheme.accent)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                let added = store.toggleFavorite(d.toMovie())
+                                favorite = added
+                                onToast(added ? "已收藏" : "已取消收藏")
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: favorite ? "bookmark.fill" : "bookmark")
+                                    Text(favorite ? "已收藏" : "收藏影片").font(.system(size: 13, weight: .medium))
+                                }
+                                .foregroundColor(favorite ? AisouTheme.accent : AisouTheme.text)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
+                    if !synopsis.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("剧情简介").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
+                            Text(synopsis)
+                                .font(.system(size: 13))
+                                .foregroundColor(AisouTheme.muted)
+                                .lineSpacing(5)
+                                .lineLimit(synopsisExpanded ? nil : 4)
+                            if synopsis.count > 90 {
+                                Button {
+                                    synopsisExpanded.toggle()
+                                } label: {
+                                    Text(synopsisExpanded ? "收起" : "展开全部")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(AisouTheme.accent)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
+                    if (d.director != nil && !(d.director ?? "").isEmpty) || !d.actors.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let director = d.director, !director.isEmpty {
+                                Text("导演：\(director)").font(.system(size: 12)).foregroundColor(AisouTheme.muted)
+                            }
+                            if !d.actors.isEmpty {
+                                Text("主演：\(d.actors.joined(separator: " / "))")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(AisouTheme.muted)
+                                    .lineSpacing(4)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .aisouCard()
+                        .padding(.horizontal, 16)
+                    }
+
+                    if !d.locked && !sources.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("播放线路").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
-                            if !d.sources.isEmpty {
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 8) {
-                                        ForEach(d.sources.indices, id: \.self) { idx in
-                                            let src = d.sources[idx]
-                                            ChipButton(title: src.label.isEmpty ? src.name : src.label, selected: sourceIndex == idx) {
-                                                sourceIndex = idx
-                                            }
+                            HStack {
+                                Text("播放线路").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
+                                Spacer()
+                                Text("\(sources.count) 条原生线路").font(.system(size: 11)).foregroundColor(AisouTheme.faint)
+                            }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(sources.indices, id: \.self) { idx in
+                                        let src = sources[idx]
+                                        ChipButton(title: src.label.isEmpty ? src.name : src.label, selected: sourceIndex == idx) {
+                                            sourceIndex = idx
                                         }
                                     }
                                 }
                             }
-                            if episodes.isEmpty {
-                                Text("暂无可播放剧集").font(.system(size: 12)).foregroundColor(AisouTheme.muted)
-                            } else {
-                                let lastHistory = store.local.history().first(where: { $0.movieId == movieId })
-                                let resumeEpisode: Int = {
-                                    guard let h = lastHistory, h.sourceIndex == sourceIndex else { return 0 }
-                                    return min(max(h.episodeIndex, 0), max(episodes.count - 1, 0))
-                                }()
-                                Button {
-                                    onPlay(d, sourceIndex, resumeEpisode)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "play.fill")
-                                        Text(resumeEpisode > 0 ? "继续播放 \(episodes.indices.contains(resumeEpisode) ? episodes[resumeEpisode].name : "")" : "立即播放 \(episodes.first?.name ?? "")")
-                                            .font(.system(size: 15, weight: .bold))
+                            Text("选集（共 \(episodes.count) 集）")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(AisouTheme.text)
+                                .padding(.top, 4)
+                            LazyVGrid(columns: episodeColumns, spacing: 8) {
+                                ForEach(episodes.indices, id: \.self) { idx in
+                                    let ep = episodes[idx]
+                                    Button {
+                                        onPlay(d, sourceIndex, idx)
+                                    } label: {
+                                        Text(ep.name)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundColor(AisouTheme.text)
+                                            .lineLimit(1)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 9)
+                                            .background(AisouTheme.surface2)
+                                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                     }
-                                    .foregroundColor(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 13)
-                                    .background(AisouTheme.accent)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                                Text("选集（共 \(episodes.count) 集）")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundColor(AisouTheme.text)
-                                    .padding(.top, 6)
-                                LazyVGrid(columns: episodeColumns, spacing: 8) {
-                                    ForEach(episodes.indices, id: \.self) { idx in
-                                        let ep = episodes[idx]
-                                        Button {
-                                            onPlay(d, sourceIndex, idx)
-                                        } label: {
-                                            Text(ep.name)
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundColor(AisouTheme.text)
-                                                .lineLimit(1)
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 9)
-                                                .background(AisouTheme.surface2)
-                                                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
-                                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -251,22 +310,17 @@ struct DetailView: View {
 
                     if !d.related.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("相关推荐")
-                                .font(.system(size: 17, weight: .bold))
+                            Text("猜你喜欢")
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundColor(AisouTheme.text)
-                                .padding(.horizontal, 16)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(d.related) { m in
-                                        PosterCard(movie: m)
-                                            .frame(width: 112)
-                                            .onTapGesture { onMovie(m.id) }
-                                    }
+                            LazyVGrid(columns: relatedColumns, spacing: 12) {
+                                ForEach(d.related) { m in
+                                    PosterCard(movie: m)
+                                        .onTapGesture { onMovie(m.id) }
                                 }
-                                .padding(.horizontal, 16)
                             }
                         }
-                        .padding(.top, 4)
+                        .padding(.horizontal, 16)
                     }
                     Spacer(minLength: 24)
                 }
@@ -280,8 +334,12 @@ struct DetailView: View {
         do {
             let (d, member) = try await store.api.detail(id: movieId)
             detail = d
-            if let member = member { store.member = member }
-            if let h = store.local.history().first(where: { $0.movieId == movieId }), d.sources.indices.contains(h.sourceIndex) {
+            if let member = member {
+                store.member = member
+                store.loggedIn = true
+            }
+            let sources = d.playableSources()
+            if let h = store.local.history().first(where: { $0.movieId == movieId }), sources.indices.contains(h.sourceIndex) {
                 sourceIndex = h.sourceIndex
             } else {
                 sourceIndex = 0
@@ -333,17 +391,23 @@ struct PlayerView: View {
     init(route: PlayerRoute, onBack: @escaping () -> Void) {
         self.route = route
         self.onBack = onBack
-        let s = route.movie.sources.indices.contains(route.sourceIndex) ? route.sourceIndex : 0
+        let sources = route.movie.playableSources()
+        let s = sources.indices.contains(route.sourceIndex) ? route.sourceIndex : 0
+        let count = sources.indices.contains(s) ? max(sources[s].episodes.count, 1) : 1
         _sourceIndex = State(initialValue: s)
-        _episodeIndex = State(initialValue: route.episodeIndex)
+        _episodeIndex = State(initialValue: min(max(route.episodeIndex, 0), count - 1))
+    }
+
+    private var playSources: [Source] {
+        route.movie.playableSources()
     }
 
     private var episodes: [Episode] {
-        let d = route.movie
-        if d.sources.indices.contains(sourceIndex), !d.sources[sourceIndex].episodes.isEmpty {
-            return d.sources[sourceIndex].episodes
+        let sources = playSources
+        if sources.indices.contains(sourceIndex), !sources[sourceIndex].episodes.isEmpty {
+            return sources[sourceIndex].episodes
         }
-        return d.episodes
+        return []
     }
 
     private var currentEpisode: Episode? {
@@ -351,12 +415,11 @@ struct PlayerView: View {
     }
 
     private var playUrl: String {
-        guard let ep = currentEpisode else { return route.movie.playPageURL }
-        if ep.isDirect { return ep.url }
-        return ep.pageURL.isEmpty ? ep.url : ep.pageURL
+        guard let ep = currentEpisode, ep.isDirect else { return "" }
+        return ep.url
     }
 
-    private var isDirect: Bool { currentEpisode?.isDirect == true }
+    private var isDirect: Bool { currentEpisode?.isDirect == true && !playUrl.isEmpty }
 
     var body: some View {
         ZStack {
@@ -404,8 +467,8 @@ struct PlayerView: View {
                         Text(route.movie.title)
                             .font(.system(size: 17, weight: .bold))
                             .foregroundColor(AisouTheme.text)
-                        let srcLabel = route.movie.sources.indices.contains(sourceIndex) ? route.movie.sources[sourceIndex].label : ""
-                        Text([currentEpisode?.name ?? "", srcLabel, isDirect ? "原生播放" : "网页播放"].filter { !$0.isEmpty }.joined(separator: " · "))
+                        let srcLabel = playSources.indices.contains(sourceIndex) ? playSources[sourceIndex].label : ""
+                        Text([currentEpisode?.name ?? "", srcLabel, isDirect ? "原生播放" : "暂无原生线路"].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.system(size: 12))
                             .foregroundColor(AisouTheme.muted)
 
@@ -432,15 +495,15 @@ struct PlayerView: View {
                             .buttonStyle(.plain)
                         }
 
-                        if route.movie.sources.count > 1 {
+                        if playSources.count > 1 {
                             Text("切换线路").font(.system(size: 13, weight: .bold)).foregroundColor(AisouTheme.text)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
-                                    ForEach(route.movie.sources.indices, id: \.self) { idx in
-                                        let src = route.movie.sources[idx]
+                                    ForEach(playSources.indices, id: \.self) { idx in
+                                        let src = playSources[idx]
                                         ChipButton(title: src.label.isEmpty ? src.name : src.label, selected: sourceIndex == idx) {
                                             sourceIndex = idx
-                                            let count = src.episodes.isEmpty ? route.movie.episodes.count : src.episodes.count
+                                            let count = max(src.episodes.count, 1)
                                             episodeIndex = min(episodeIndex, max(0, count - 1))
                                         }
                                     }
@@ -505,10 +568,7 @@ struct PlayerView: View {
                 skipIntro: $skipIntro,
                 skipOutro: $skipOutro,
                 introSeconds: $introSeconds,
-                outroSeconds: $outroSeconds,
-                isDirect: isDirect,
-                playUrl: playUrl,
-                onCopy: { showHud("已复制播放地址") }
+                outroSeconds: $outroSeconds
             )
             .presentationDetents([.medium, .large])
         }
@@ -519,10 +579,13 @@ struct PlayerView: View {
             Color.black
             if isDirect && !playUrl.isEmpty {
                 PlayerLayerView(player: player)
-            } else if !playUrl.isEmpty {
-                WebContainerView(urlString: playUrl)
             } else {
-                Text("暂无可用播放地址").font(.system(size: 13)).foregroundColor(AisouTheme.muted)
+                VStack(spacing: 6) {
+                    Text("该剧集暂无原生播放线路").font(.system(size: 13)).foregroundColor(AisouTheme.muted)
+                    if episodes.count > 1 {
+                        Text("请切换其他剧集或线路").font(.system(size: 11)).foregroundColor(AisouTheme.faint)
+                    }
+                }
             }
 
             if isDirect && !playUrl.isEmpty {
@@ -542,21 +605,6 @@ struct PlayerView: View {
                         .padding(.vertical, 8)
                         .background(Color.black.opacity(0.72))
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-            } else if !playUrl.isEmpty {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Text("网页播放暂不支持手势/跳过，切换原生线路可用")
-                            .font(.system(size: 10))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.black.opacity(0.55))
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Spacer()
-                    }
-                    .padding(8)
                 }
             }
 
@@ -901,9 +949,6 @@ struct PlayerSettingsSheet: View {
     @Binding var skipOutro: Bool
     @Binding var introSeconds: Int
     @Binding var outroSeconds: Int
-    let isDirect: Bool
-    let playUrl: String
-    let onCopy: () -> Void
 
     var body: some View {
         ZStack {
@@ -972,11 +1017,6 @@ struct PlayerSettingsSheet: View {
                             .font(.system(size: 12))
                             .foregroundColor(AisouTheme.muted)
                             .lineSpacing(4)
-                        if !isDirect {
-                            Text("当前为网页播放，跳过与手势仅在原生播放线路生效。")
-                                .font(.system(size: 11))
-                                .foregroundColor(AisouTheme.warm)
-                        }
                     }
                     .padding(14)
                     .aisouCard()
@@ -985,30 +1025,5 @@ struct PlayerSettingsSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-    }
-}
-
-struct WebContainerView: UIViewRepresentable {
-    let urlString: String
-
-    final class Coordinator {
-        var lastLoadedURL: String?
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView()
-        webView.scrollView.isScrollEnabled = true
-        webView.backgroundColor = .black
-        webView.isOpaque = false
-        return webView
-    }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        guard context.coordinator.lastLoadedURL != urlString else { return }
-        guard let url = URL(string: urlString) else { return }
-        context.coordinator.lastLoadedURL = urlString
-        uiView.load(URLRequest(url: url))
     }
 }

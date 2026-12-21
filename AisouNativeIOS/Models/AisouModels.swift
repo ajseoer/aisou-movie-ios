@@ -1,8 +1,15 @@
 import Foundation
 
+struct TypeOption: Codable, Hashable, Identifiable {
+    var id: Int
+    var name: String
+}
+
 struct Category: Identifiable, Hashable {
     let key: String
     let name: String
+    var rootId: Int = 0
+    var subtypes: [TypeOption] = []
     var id: String { key }
 }
 
@@ -24,6 +31,8 @@ struct Movie: Identifiable, Codable, Equatable, Hashable {
     var synopsis: String = ""
     var hits: Int = 0
     var updatedAt: String = ""
+    var typeId: Int? = nil
+    var rank: Int? = nil
 }
 
 struct Episode: Identifiable, Codable, Equatable, Hashable {
@@ -71,11 +80,30 @@ struct MovieDetail: Codable, Equatable {
     var sources: [Source] = []
     var episodes: [Episode] = []
     var related: [Movie] = []
+    var typeId: Int = 0
 
     func toMovie() -> Movie {
         Movie(id: id, title: title, category: category, categoryName: categoryName, typeName: typeName,
               poster: poster, backdrop: backdrop, score: score, year: year, area: area, language: language,
-              remarks: remarks, badge: remarks, genres: genres, synopsis: blurb, hits: hits, updatedAt: updatedAt)
+              remarks: remarks, badge: remarks, genres: genres, synopsis: blurb, hits: hits, updatedAt: updatedAt,
+              typeId: typeId)
+    }
+
+    func playableSources() -> [Source] {
+        let direct = sources.compactMap { s -> Source? in
+            let eps = s.episodes.filter { $0.isDirect }
+            if eps.isEmpty { return nil }
+            var copy = s
+            copy.episodes = eps
+            copy.directCount = eps.count
+            return copy
+        }
+        if !direct.isEmpty { return direct }
+        let eps = episodes.filter { $0.isDirect }
+        if !eps.isEmpty {
+            return [Source(name: "线路", label: "原生线路", directCount: eps.count, episodes: eps)]
+        }
+        return []
     }
 }
 
@@ -90,6 +118,11 @@ struct Member: Codable, Equatable {
     var daysLeft: Int? = nil
     var createdAt: String = ""
     var lastLoginAt: String? = nil
+
+    var displayName: String {
+        let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        return nick.isEmpty ? account : nick
+    }
 }
 
 struct HomeSection: Identifiable, Equatable {
@@ -105,12 +138,104 @@ struct HomeData: Equatable {
     var featured: [Movie] = []
     var sections: [HomeSection] = []
     var categories: [Category] = []
+    var hotSearch: [String] = []
 }
 
 struct PageResult {
     var items: [Movie] = []
     var page: Int = 1
     var hasMore: Bool = false
+}
+
+struct FilterOption: Identifiable, Hashable {
+    var key: String
+    var name: String
+    var id: String { key }
+}
+
+struct FiltersData {
+    var types: [TypeOption] = []
+    var areas: [FilterOption] = []
+    var sorts: [FilterOption] = []
+}
+
+struct RankSection: Identifiable, Equatable {
+    var key: String = ""
+    var name: String = ""
+    var title: String = ""
+    var items: [Movie] = []
+    var id: String { key }
+}
+
+struct NewsItem: Identifiable, Equatable {
+    var id: String = ""
+    var title: String = ""
+    var blurb: String = ""
+    var poster: String = ""
+    var source: String = ""
+    var author: String = ""
+    var time: Double = 0
+    var timeText: String = ""
+    var hits: Int = 0
+    var tags: [String] = []
+}
+
+struct ArticleRef: Equatable {
+    var id: String = ""
+    var title: String = ""
+}
+
+struct NewsArticle: Equatable {
+    var id: String = ""
+    var title: String = ""
+    var blurb: String = ""
+    var poster: String = ""
+    var source: String = ""
+    var author: String = ""
+    var timeText: String = ""
+    var tags: [String] = []
+    var paragraphs: [String] = []
+    var relatedMovies: [Movie] = []
+    var prev: ArticleRef? = nil
+    var next: ArticleRef? = nil
+}
+
+struct NewsPage {
+    var items: [NewsItem] = []
+    var page: Int = 1
+    var hasMore: Bool = false
+    var total: Int = 0
+}
+
+struct Topic: Identifiable, Equatable {
+    var id: String = ""
+    var name: String = ""
+    var subtitle: String = ""
+    var blurb: String = ""
+    var remarks: String = ""
+    var poster: String = ""
+    var timeText: String = ""
+    var hits: Int = 0
+    var count: Int = 0
+    var paragraphs: [String] = []
+    var movies: [Movie] = []
+}
+
+struct GbookMessage: Identifiable, Equatable {
+    var id: String = ""
+    var name: String = ""
+    var content: String = ""
+    var timeText: String = ""
+    var reply: String = ""
+    var replyTimeText: String = ""
+}
+
+struct GbookPage {
+    var items: [GbookMessage] = []
+    var page: Int = 1
+    var hasMore: Bool = false
+    var total: Int = 0
+    var notice: String = ""
 }
 
 struct HistoryItem: Codable, Identifiable, Equatable {
@@ -144,8 +269,9 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "3.0.4"
-    static let appBuild = 34
+    static let appVersion = "4.0.0"
+    static let appBuild = 40
+    static let wechat = "aisoboke"
 }
 
 struct AppUpdateInfo: Decodable {

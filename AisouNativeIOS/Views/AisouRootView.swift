@@ -1,61 +1,139 @@
 import SwiftUI
 import UIKit
 
+private enum AppRoute {
+    case main
+    case detail(String)
+    case player(PlayerRoute)
+    case search
+    case library(Int)
+    case topics
+    case topic(String)
+    case newsDetail(String)
+    case gbook
+}
+
 struct AisouRootView: View {
     @EnvironmentObject var store: AisouStore
-    @State private var tab = 0
-    @State private var browseCategory = "all"
-    @State private var detailId: String? = nil
-    @State private var playerRoute: PlayerRoute? = nil
+    @State private var stack: [AppRoute] = [.main]
+    @State private var mainTab = 0
     @State private var showAuth = false
+    @State private var categoryKey = "movie"
+    @State private var categoryTypeId = 0
+    @State private var categoryArea = ""
+    @State private var categorySort = "time"
+
+    private var current: AppRoute { stack.last ?? .main }
+
+    private func push(_ route: AppRoute) {
+        stack.append(route)
+    }
+
+    private func pop() {
+        if stack.count > 1 { stack.removeLast() }
+    }
+
+    private func goMain(_ tab: Int) {
+        mainTab = tab
+        stack = [.main]
+    }
 
     var body: some View {
         ZStack {
             AisouTheme.bg.ignoresSafeArea()
+            switch current {
+            case .main:
+                TabView(selection: $mainTab) {
+                    HomeView(
+                        onSearch: { push(.search) },
+                        onMovie: { push(.detail($0)) },
+                        onCategory: { key, typeId in
+                            categoryKey = key
+                            categoryTypeId = typeId
+                            categoryArea = ""
+                            categorySort = "time"
+                            goMain(1)
+                        },
+                        onRank: { goMain(2) },
+                        onNews: { goMain(3) },
+                        onTopics: { push(.topics) },
+                        onGbook: { push(.gbook) }
+                    )
+                    .tabItem { Label("首页", systemImage: "house.fill") }
+                    .tag(0)
 
-            if let route = playerRoute {
-                PlayerView(route: route, onBack: { playerRoute = nil })
-            } else if let id = detailId {
+                    CategoryView(
+                        categories: store.home?.categories.isEmpty == false ? (store.home?.categories ?? []) : aisouDefaultCategories(),
+                        category: $categoryKey,
+                        selectedType: $categoryTypeId,
+                        selectedArea: $categoryArea,
+                        selectedSort: $categorySort,
+                        onMovie: { push(.detail($0)) }
+                    )
+                    .tabItem { Label("分类", systemImage: "square.grid.2x2.fill") }
+                    .tag(1)
+
+                    RankView(onMovie: { push(.detail($0)) })
+                        .tabItem { Label("榜单", systemImage: "trophy.fill") }
+                        .tag(2)
+
+                    NewsView(onNews: { push(.newsDetail($0)) })
+                        .tabItem { Label("资讯", systemImage: "newspaper.fill") }
+                        .tag(3)
+
+                    ProfileView(
+                        onLogin: { showAuth = true },
+                        onLibrary: { push(.library(0)) },
+                        onTopics: { push(.topics) },
+                        onGbook: { push(.gbook) }
+                    )
+                    .tabItem { Label("我的", systemImage: "person.fill") }
+                    .tag(4)
+                }
+                .tint(AisouTheme.accent)
+
+            case .detail(let id):
                 DetailView(
                     movieId: id,
-                    onBack: { detailId = nil },
+                    onBack: { pop() },
                     onPlay: { detail, si, ei in
                         store.addHistory(detail, sourceIndex: si, episodeIndex: ei)
-                        playerRoute = PlayerRoute(movie: detail, sourceIndex: si, episodeIndex: ei)
+                        push(.player(PlayerRoute(movie: detail, sourceIndex: si, episodeIndex: ei)))
                     },
-                    onMovie: { detailId = $0 },
+                    onMovie: { push(.detail($0)) },
                     onNeedLogin: { showAuth = true },
                     onToast: { store.showToast($0) }
                 )
-            } else {
-                TabView(selection: $tab) {
-                    HomeView(onMovie: { detailId = $0 }, onCategory: { key in
-                        browseCategory = key
-                        tab = 1
-                    })
-                        .tabItem { Label("首页", systemImage: "house.fill") }
-                        .tag(0)
-                    BrowseView(category: $browseCategory, onMovie: { detailId = $0 })
-                        .tabItem { Label("分类", systemImage: "square.grid.2x2.fill") }
-                        .tag(1)
-                    SearchView(onMovie: { detailId = $0 })
-                        .tabItem { Label("搜索", systemImage: "magnifyingglass") }
-                        .tag(2)
-                    LibraryView(onMovie: { detailId = $0 })
-                        .tabItem { Label("收藏", systemImage: "bookmark.fill") }
-                        .tag(3)
-                    ProfileView(onLogin: { showAuth = true }, onLibrary: { tab = 3 })
-                        .tabItem { Label("我的", systemImage: "person.fill") }
-                        .tag(4)
-                }
-                .tint(AisouTheme.accent)
-                .onAppear {
-                    let appearance = UITabBarAppearance()
-                    appearance.configureWithOpaqueBackground()
-                    appearance.backgroundColor = UIColor(AisouTheme.surface)
-                    UITabBar.appearance().standardAppearance = appearance
-                    UITabBar.appearance().scrollEdgeAppearance = appearance
-                }
+
+            case .player(let route):
+                PlayerView(route: route, onBack: { pop() })
+
+            case .search:
+                SearchView(
+                    hotSearch: store.home?.hotSearch.isEmpty == false ? (store.home?.hotSearch ?? []) : aisouDefaultHotSearch(),
+                    onBack: { pop() },
+                    onMovie: { push(.detail($0)) }
+                )
+
+            case .library(let tab):
+                LibraryView(initialTab: tab, onBack: { pop() }, onMovie: { push(.detail($0)) })
+
+            case .topics:
+                TopicsView(onBack: { pop() }, onTopic: { push(.topic($0)) })
+
+            case .topic(let id):
+                TopicDetailView(topicId: id, onBack: { pop() }, onMovie: { push(.detail($0)) })
+
+            case .newsDetail(let id):
+                NewsDetailView(
+                    newsId: id,
+                    onBack: { pop() },
+                    onMovie: { push(.detail($0)) },
+                    onOpenNews: { push(.newsDetail($0)) }
+                )
+
+            case .gbook:
+                GbookView(onBack: { pop() })
             }
 
             if let toast = store.toast {
@@ -68,7 +146,7 @@ struct AisouRootView: View {
                         .padding(.vertical, 10)
                         .background(Color(hex: 0x2A2F3A).opacity(0.96))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .padding(.bottom, (detailId == nil && playerRoute == nil) ? 78 : 30)
+                        .padding(.bottom, stack.count == 1 ? 78 : 30)
                 }
                 .transition(.opacity)
                 .allowsHitTesting(false)
@@ -84,208 +162,142 @@ struct AisouRootView: View {
             let info = await AppUpdate.fetch()
             _ = AppUpdate.evaluate(info)
         }
-        .onChange(of: tab) { newValue in
-            if newValue == 3 { store.reloadLocal() }
+        .onAppear {
+            let appearance = UITabBarAppearance()
+            appearance.configureWithOpaqueBackground()
+            appearance.backgroundColor = UIColor(AisouTheme.surface)
+            UITabBar.appearance().standardAppearance = appearance
+            UITabBar.appearance().scrollEdgeAppearance = appearance
         }
     }
 }
 
-// MARK: - Home
+func aisouDefaultCategories() -> [Category] {
+    [
+        Category(key: "movie", name: "电影", rootId: 1),
+        Category(key: "series", name: "电视剧", rootId: 2),
+        Category(key: "variety", name: "综艺", rootId: 3),
+        Category(key: "anime", name: "动漫", rootId: 4),
+        Category(key: "trailer", name: "预告片", rootId: 5),
+        Category(key: "short", name: "短剧", rootId: 18),
+        Category(key: "comic", name: "漫剧", rootId: 54)
+    ]
+}
 
-struct HomeView: View {
-    @EnvironmentObject var store: AisouStore
-    let onMovie: (String) -> Void
-    let onCategory: (String) -> Void
+func aisouDefaultHotSearch() -> [String] {
+    ["变形金刚", "火影忍者", "复仇者联盟", "战狼", "红海行动"]
+}
 
+// MARK: - Shared UI
+
+struct LoadingView: View {
+    var text: String = "加载中…"
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("爱搜影视")
-                            .font(.system(size: 24, weight: .heavy))
-                            .foregroundColor(AisouTheme.text)
-                        Text("最新电影 · 热播剧集 · 动漫综艺")
-                            .font(.system(size: 11))
-                            .foregroundColor(AisouTheme.muted)
-                    }
-                    Spacer()
-                    Button {
-                        Task { await store.loadHome() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(AisouTheme.text)
-                            .frame(width: 38, height: 38)
-                            .background(AisouTheme.surface)
-                            .clipShape(Circle())
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-
-                if store.homeLoading && store.home == nil {
-                    ProgressView().tint(AisouTheme.accent)
-                        .frame(maxWidth: .infinity, minHeight: 320)
-                } else if let err = store.homeError, store.home == nil {
-                    VStack(spacing: 12) {
-                        Text("加载失败：\(err)")
-                            .font(.system(size: 13))
-                            .foregroundColor(AisouTheme.muted)
-                        Button("重新加载") { Task { await store.loadHome() } }
-                            .buttonStyle(.borderedProminent)
-                            .tint(AisouTheme.accent)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 320)
-                } else if let home = store.home {
-                    if !home.featured.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(home.featured) { m in
-                                    FeaturedCard(movie: m) { onMovie(m.id) }
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                        }
-                    }
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(home.categories) { c in
-                                Button {
-                                    onCategory(c.key)
-                                } label: {
-                                    Text(c.name)
-                                        .font(.system(size: 13))
-                                        .foregroundColor(AisouTheme.text)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(AisouTheme.surface2)
-                                        .overlay(Capsule().stroke(AisouTheme.line, lineWidth: 1))
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .padding(.top, 14)
-
-                    ForEach(home.sections) { section in
-                        HomeSectionView(section: section, onMovie: onMovie)
-                    }
-                }
-                Spacer(minLength: 24)
-            }
+        VStack(spacing: 10) {
+            ProgressView().tint(AisouTheme.accent)
+            Text(text).font(.system(size: 12)).foregroundColor(AisouTheme.muted)
         }
-        .background(AisouTheme.bg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-private struct FeaturedCard: View {
-    let movie: Movie
-    let action: () -> Void
-
+struct ErrorStateView: View {
+    let message: String
+    let onRetry: () -> Void
     var body: some View {
-        Button(action: action) {
-            ZStack(alignment: .bottomLeading) {
-                RemoteImage(url: movie.backdrop.isEmpty ? movie.poster : movie.backdrop)
-                    .frame(width: 280, height: 170)
-                    .clipped()
-                LinearGradient(colors: [.clear, .black.opacity(0.55), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        if let score = movie.score, score > 0 {
-                            Text(String(format: "%.1f", score))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(AisouTheme.gold)
-                        }
-                        Text(movie.typeName.isEmpty ? movie.categoryName : movie.typeName)
-                            .font(.system(size: 11))
-                            .foregroundColor(AisouTheme.muted)
-                    }
-                    Text(movie.title)
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    if !movie.remarks.isEmpty {
-                        Text(movie.remarks)
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.8))
-                            .lineLimit(1)
-                    }
-                }
-                .padding(14)
-            }
-            .frame(width: 280, height: 170)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(alignment: .topLeading) {
-                if !movie.badge.isEmpty {
-                    Text(movie.badge)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(AisouTheme.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .padding(10)
-                }
-            }
+        VStack(spacing: 12) {
+            Text(message)
+                .font(.system(size: 13))
+                .foregroundColor(AisouTheme.muted)
+                .multilineTextAlignment(.center)
+            Button("重试", action: onRetry)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
+                .background(AisouTheme.accent)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-private struct HomeSectionView: View {
-    let section: HomeSection
-    let onMovie: (String) -> Void
+struct EmptyStateView: View {
+    let icon: String
+    let title: String
+    var sub: String = ""
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 28))
+                .foregroundColor(AisouTheme.faint)
+                .frame(width: 64, height: 64)
+                .background(AisouTheme.surface2)
+                .clipShape(Circle())
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(AisouTheme.muted)
+            if !sub.isEmpty {
+                Text(sub)
+                    .font(.system(size: 11))
+                    .foregroundColor(AisouTheme.faint)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct TopBarView<Actions: View>: View {
+    let title: String
+    var onBack: (() -> Void)? = nil
+    let actions: Actions
+
+    init(title: String, onBack: (() -> Void)? = nil, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.onBack = onBack
+        self.actions = actions()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(section.title)
-                        .font(.system(size: 17, weight: .bold))
+        HStack(spacing: 4) {
+            if let onBack = onBack {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundColor(AisouTheme.text)
-                    if !section.subtitle.isEmpty {
-                        Text(section.subtitle)
-                            .font(.system(size: 11))
-                            .foregroundColor(AisouTheme.muted)
-                    }
+                        .frame(width: 40, height: 40)
                 }
-                Spacer()
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 16)
-
-            if section.style == "wide" {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(section.items) { m in
-                            WideCard(movie: m) { onMovie(m.id) }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(section.items) { m in
-                            PosterCard(movie: m)
-                                .frame(width: 112)
-                                .onTapGesture { onMovie(m.id) }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-            }
+            Text(title)
+                .font(.system(size: 18, weight: .heavy))
+                .foregroundColor(AisouTheme.text)
+                .lineLimit(1)
+            Spacer()
+            actions
         }
-        .padding(.top, 20)
+        .padding(.leading, onBack == nil ? 16 : 6)
+        .padding(.trailing, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+    }
+}
+
+extension TopBarView where Actions == EmptyView {
+    init(title: String, onBack: (() -> Void)? = nil) {
+        self.title = title
+        self.onBack = onBack
+        self.actions = EmptyView()
     }
 }
 
 struct PosterCard: View {
     let movie: Movie
+    var showMeta: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -295,15 +307,6 @@ struct PosterCard: View {
                     .aspectRatio(0.68, contentMode: .fit)
                     .clipped()
                 VStack {
-                    HStack {
-                        if let score = movie.score, score > 0 {
-                            Text(String(format: "%.1f", score))
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(AisouTheme.gold)
-                        }
-                        Spacer()
-                    }
-                    Spacer()
                     HStack {
                         Spacer()
                         if !movie.remarks.isEmpty {
@@ -317,387 +320,284 @@ struct PosterCard: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                     }
+                    Spacer()
+                    HStack {
+                        if let score = movie.score, score > 0 {
+                            Text(String(format: "%.1f", score))
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(AisouTheme.gold)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.black.opacity(0.72))
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        Spacer()
+                    }
                 }
                 .padding(6)
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            Text(movie.title)
-                .font(.system(size: 12))
-                .foregroundColor(AisouTheme.text)
-                .lineLimit(1)
-                .padding(.top, 6)
-            Text(movie.typeName.isEmpty ? (movie.year.map { String($0) } ?? "") : movie.typeName)
-                .font(.system(size: 10))
-                .foregroundColor(AisouTheme.muted)
-                .lineLimit(1)
+            if showMeta {
+                Text(movie.title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(AisouTheme.text)
+                    .lineLimit(1)
+                    .padding(.top, 6)
+                Text(aisouMovieMeta(movie))
+                    .font(.system(size: 10))
+                    .foregroundColor(AisouTheme.faint)
+                    .lineLimit(1)
+                    .padding(.top, 2)
+            }
         }
     }
 }
 
-private struct WideCard: View {
-    let movie: Movie
+// MARK: - Home
+
+struct HomeView: View {
+    @EnvironmentObject var store: AisouStore
+    let onSearch: () -> Void
+    let onMovie: (String) -> Void
+    let onCategory: (String, Int) -> Void
+    let onRank: () -> Void
+    let onNews: () -> Void
+    let onTopics: () -> Void
+    let onGbook: () -> Void
+
+    @State private var offsets: [String: Int] = [:]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("爱搜影视")
+                            .font(.system(size: 24, weight: .heavy))
+                            .foregroundColor(AisouTheme.text)
+                        Text("电影 · 剧集 · 综艺 · 动漫 · 资讯")
+                            .font(.system(size: 11))
+                            .foregroundColor(AisouTheme.faint)
+                    }
+                    Spacer()
+                    Button {
+                        Task { await store.loadHome() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(AisouTheme.muted)
+                            .frame(width: 38, height: 38)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+
+                Button(action: onSearch) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 14))
+                            .foregroundColor(AisouTheme.muted)
+                        Text("搜索电影、电视剧、综艺、动漫")
+                            .font(.system(size: 13))
+                            .foregroundColor(AisouTheme.faint)
+                        Spacer()
+                        Text("搜索")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(AisouTheme.accent)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
+                    .background(AisouTheme.surface)
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+
+                HStack(spacing: 8) {
+                    QuickEntryButton(title: "榜单", icon: "trophy.fill", action: onRank)
+                    QuickEntryButton(title: "专题", icon: "rectangle.stack.fill", action: onTopics)
+                    QuickEntryButton(title: "资讯", icon: "newspaper.fill", action: onNews)
+                    QuickEntryButton(title: "留言", icon: "bubble.left.and.bubble.right.fill", action: onGbook)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+
+                let cats = (store.home?.categories.isEmpty == false) ? (store.home?.categories ?? []) : aisouDefaultCategories()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(cats) { cat in
+                            ChipButton(title: cat.name, selected: false) {
+                                onCategory(cat.key, 0)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.top, 14)
+
+                if store.homeLoading && store.home == nil {
+                    LoadingView().frame(height: 280)
+                } else if let err = store.homeError, store.home == nil {
+                    ErrorStateView(message: "加载失败：\(err)") {
+                        Task { await store.loadHome() }
+                    }
+                    .frame(height: 280)
+                } else if let home = store.home {
+                    if !home.featured.isEmpty {
+                        Text("影视推荐")
+                            .font(.system(size: 17, weight: .heavy))
+                            .foregroundColor(AisouTheme.text)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 18)
+                            .padding(.bottom, 8)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(home.featured.prefix(6)) { movie in
+                                    HeroCard(movie: movie)
+                                        .onTapGesture { onMovie(movie.id) }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                    }
+
+                    ForEach(home.sections) { section in
+                        let offset = offsets[section.id] ?? 0
+                        let category = cats.first(where: { $0.key == section.category })
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(alignment: .center) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(section.title)
+                                        .font(.system(size: 17, weight: .heavy))
+                                        .foregroundColor(AisouTheme.text)
+                                    if !section.subtitle.isEmpty {
+                                        Text(section.subtitle)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(AisouTheme.faint)
+                                    }
+                                }
+                                Spacer()
+                                if section.items.count > 6 {
+                                    Button("换一换") {
+                                        let next = offset + 6
+                                        offsets[section.id] = next < section.items.count ? next : 0
+                                    }
+                                    .font(.system(size: 12))
+                                    .foregroundColor(AisouTheme.muted)
+                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 6)
+                                }
+                                Button("更多 ›") {
+                                    onCategory(section.category, 0)
+                                }
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(AisouTheme.accent)
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 20)
+
+                            if let subs = category?.subtypes, !subs.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ChipButton(title: "全部", selected: false) {
+                                            onCategory(section.category, 0)
+                                        }
+                                        ForEach(subs) { sub in
+                                            ChipButton(title: sub.name, selected: false) {
+                                                onCategory(section.category, sub.id)
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 16)
+                                }
+                                .padding(.top, 8)
+                            }
+
+                            let shown = aisouHomeShowItems(section.items, offset: offset)
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
+                                ForEach(shown) { movie in
+                                    PosterCard(movie: movie)
+                                        .onTapGesture { onMovie(movie.id) }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 10)
+                        }
+                    }
+                    Spacer(minLength: 24)
+                }
+            }
+        }
+        .background(AisouTheme.bg)
+    }
+}
+
+private func aisouHomeShowItems(_ items: [Movie], offset: Int) -> [Movie] {
+    if items.isEmpty { return [] }
+    let dropped = Array(items.dropFirst(offset).prefix(6))
+    return dropped.isEmpty ? Array(items.prefix(6)) : dropped
+}
+
+private struct QuickEntryButton: View {
+    let title: String
+    let icon: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .bottomLeading) {
-                    RemoteImage(url: movie.backdrop.isEmpty ? movie.poster : movie.backdrop)
-                        .frame(width: 210, height: 118)
-                        .clipped()
-                    if !movie.badge.isEmpty {
-                        Text(movie.badge)
-                            .font(.system(size: 9))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color.black.opacity(0.72))
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .padding(6)
-                    }
-                }
-                .frame(width: 210, height: 118)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Text(movie.title)
-                    .font(.system(size: 13, weight: .medium))
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(AisouTheme.accent)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(AisouTheme.text)
-                    .lineLimit(1)
             }
-            .frame(width: 210, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(AisouTheme.surface)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - Browse
-
-struct BrowseView: View {
-    @EnvironmentObject var store: AisouStore
-    @Binding var category: String
-    let onMovie: (String) -> Void
-
-    @State private var sort = "time"
-    @State private var items: [Movie] = []
-    @State private var page = 1
-    @State private var hasMore = false
-    @State private var loading = false
-    @State private var error: String? = nil
-    @State private var loadToken = UUID()
-
-    private let sorts: [(String, String)] = [("time", "最新"), ("hits", "最热"), ("score", "高分")]
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-
-    private var categories: [Category] {
-        let defaults = [
-            Category(key: "all", name: "全部"),
-            Category(key: "movie", name: "电影"),
-            Category(key: "series", name: "剧集"),
-            Category(key: "variety", name: "综艺"),
-            Category(key: "anime", name: "动漫"),
-            Category(key: "short", name: "短剧")
-        ]
-        let cats = store.home?.categories ?? []
-        if cats.isEmpty { return defaults }
-        return cats.contains(where: { $0.key == "all" }) ? cats : [Category(key: "all", name: "全部")] + cats
-    }
+private struct HeroCard: View {
+    let movie: Movie
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("分类浏览")
-                    .font(.system(size: 24, weight: .heavy))
-                    .foregroundColor(AisouTheme.text)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(categories) { c in
-                            ChipButton(title: c.name, selected: category == c.key) { category = c.key }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(sorts.indices, id: \.self) { idx in
-                            let s = sorts[idx]
-                            ChipButton(title: s.1, selected: sort == s.0) { sort = s.0 }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-
-                if loading && items.isEmpty {
-                    ProgressView().tint(AisouTheme.accent)
-                        .frame(maxWidth: .infinity, minHeight: 260)
-                } else if let err = error, items.isEmpty {
-                    VStack(spacing: 10) {
-                        Text("加载失败：\(err)").font(.system(size: 13)).foregroundColor(AisouTheme.muted)
-                        Button("重试") { Task { await load(reset: true) } }
-                            .buttonStyle(.borderedProminent).tint(AisouTheme.accent)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 260)
-                } else {
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(items) { m in
-                            PosterCard(movie: m).onTapGesture { onMovie(m.id) }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-
-                    if hasMore {
-                        Button {
-                            Task { await load(reset: false) }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if loading { ProgressView().tint(AisouTheme.text) }
-                                Text(loading ? "加载中…" : "加载更多")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(AisouTheme.text)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(AisouTheme.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 6)
-                    } else if !items.isEmpty {
-                        Text("— 已经到底了 —")
-                            .font(.system(size: 11))
-                            .foregroundColor(AisouTheme.faint)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                    }
-                }
+        ZStack(alignment: .bottomLeading) {
+            RemoteImage(url: movie.backdrop.isEmpty ? movie.poster : movie.backdrop)
+                .frame(width: 280, height: 158)
+                .clipped()
+            LinearGradient(colors: [.clear, Color.black.opacity(0.86)], startPoint: .top, endPoint: .bottom)
+                .frame(width: 280, height: 158)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(movie.title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                let metaParts: [String?] = [
+                    movie.score.flatMap { $0 > 0 ? String(format: "%.1f分", $0) : nil },
+                    movie.year.map { String($0) },
+                    movie.typeName.isEmpty ? nil : movie.typeName,
+                    movie.remarks.isEmpty ? nil : movie.remarks
+                ].compactMap { $0 }
+                Text(metaParts.joined(separator: " · "))
+                    .font(.system(size: 11))
+                    .foregroundColor(Color.white.opacity(0.78))
+                    .lineLimit(1)
             }
-            .padding(.bottom, 24)
+            .padding(12)
         }
-        .background(AisouTheme.bg)
-        .task(id: "\(category)|\(sort)") { await load(reset: true) }
-    }
-
-    private func load(reset: Bool) async {
-        if !reset && loading { return }
-        let token = UUID()
-        loadToken = token
-        loading = true
-        error = nil
-        if reset {
-            items = []
-            page = 1
-            hasMore = false
-        }
-        do {
-            let p = reset ? 1 : page + 1
-            let r = try await store.api.list(category: category, page: p, sort: sort)
-            guard loadToken == token else { return }
-            items = reset ? r.items : items + r.items
-            page = r.page
-            hasMore = r.hasMore
-        } catch {
-            guard loadToken == token else { return }
-            self.error = (error as? ApiError)?.message ?? error.localizedDescription
-        }
-        if loadToken == token { loading = false }
-    }
-}
-
-// MARK: - Search
-
-struct SearchView: View {
-    @EnvironmentObject var store: AisouStore
-    let onMovie: (String) -> Void
-
-    @State private var query = ""
-    @State private var items: [Movie] = []
-    @State private var searched = false
-    @State private var loading = false
-    @State private var error: String? = nil
-    @State private var searchToken = UUID()
-
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("搜索")
-                    .font(.system(size: 24, weight: .heavy))
-                    .foregroundColor(AisouTheme.text)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-
-                HStack(spacing: 8) {
-                    TextField("搜索电影、剧集、综艺、动漫…", text: $query)
-                        .foregroundColor(AisouTheme.text)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 11)
-                        .background(AisouTheme.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .submitLabel(.search)
-                        .onSubmit { Task { await doSearch() } }
-                    Button {
-                        Task { await doSearch() }
-                    } label: {
-                        Text("搜索")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .background(AisouTheme.accent)
-                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-
-                if loading {
-                    ProgressView().tint(AisouTheme.accent).frame(maxWidth: .infinity, minHeight: 220)
-                } else if let err = error {
-                    Text("搜索失败：\(err)").font(.system(size: 13)).foregroundColor(AisouTheme.muted).padding(.horizontal, 16)
-                } else if !searched {
-                    VStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 40))
-                            .foregroundColor(AisouTheme.faint)
-                        Text("输入片名开始搜索").font(.system(size: 14)).foregroundColor(AisouTheme.muted)
-                        Text("支持电影 / 剧集 / 综艺 / 动漫 / 短剧").font(.system(size: 11)).foregroundColor(AisouTheme.faint)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 60)
-                } else if items.isEmpty {
-                    Text("没有找到相关影片").font(.system(size: 13)).foregroundColor(AisouTheme.muted).padding(.horizontal, 16)
-                } else {
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(items) { m in
-                            PosterCard(movie: m).onTapGesture { onMovie(m.id) }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-            }
-            .padding(.bottom, 24)
-        }
-        .background(AisouTheme.bg)
-    }
-
-    private func doSearch() async {
-        let wd = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if wd.isEmpty { return }
-        let token = UUID()
-        searchToken = token
-        loading = true
-        searched = true
-        error = nil
-        do {
-            let result = try await store.api.search(wd: wd).items
-            guard searchToken == token else { return }
-            items = result
-        } catch {
-            guard searchToken == token else { return }
-            self.error = (error as? ApiError)?.message ?? error.localizedDescription
-            items = []
-        }
-        if searchToken == token { loading = false }
-    }
-}
-
-// MARK: - Library
-
-struct LibraryView: View {
-    @EnvironmentObject var store: AisouStore
-    let onMovie: (String) -> Void
-    @State private var tab = 0
-
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("我的片库")
-                    .font(.system(size: 24, weight: .heavy))
-                    .foregroundColor(AisouTheme.text)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-
-                HStack(spacing: 8) {
-                    ChipButton(title: "收藏 \(store.favorites.count)", selected: tab == 0) { tab = 0 }
-                    ChipButton(title: "历史 \(store.history.count)", selected: tab == 1) { tab = 1 }
-                    if tab == 1 && !store.history.isEmpty {
-                        Spacer()
-                        Button("清空历史") { store.clearHistory() }
-                            .font(.system(size: 12))
-                            .foregroundColor(AisouTheme.muted)
-                            .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-
-                if tab == 0 {
-                    if store.favorites.isEmpty {
-                        emptyState(icon: "bookmark", title: "还没有收藏影片", sub: "在影片详情页点击右上角收藏")
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 14) {
-                            ForEach(store.favorites) { m in
-                                PosterCard(movie: m).onTapGesture { onMovie(m.id) }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                } else {
-                    if store.history.isEmpty {
-                        emptyState(icon: "clock", title: "还没有观看记录", sub: "播放影片后会自动记录到这里")
-                    } else {
-                        VStack(spacing: 10) {
-                            ForEach(store.history) { h in
-                                Button {
-                                    onMovie(h.movieId)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        RemoteImage(url: h.poster)
-                                            .frame(width: 62, height: 86)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(h.title)
-                                                .font(.system(size: 14, weight: .bold))
-                                                .foregroundColor(AisouTheme.text)
-                                                .lineLimit(1)
-                                            Text("看到：\(h.episodeName.isEmpty ? "第\(h.episodeIndex + 1)集" : h.episodeName)")
-                                                .font(.system(size: 12))
-                                                .foregroundColor(AisouTheme.muted)
-                                            Spacer(minLength: 0)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "play.fill").foregroundColor(AisouTheme.accent)
-                                    }
-                                    .padding(10)
-                                    .aisouCard(radius: 12)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                }
-            }
-            .padding(.bottom, 24)
-        }
-        .background(AisouTheme.bg)
-        .onAppear { store.reloadLocal() }
-    }
-
-    private func emptyState(icon: String, title: String, sub: String) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 40)).foregroundColor(AisouTheme.faint)
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundColor(AisouTheme.muted)
-            Text(sub).font(.system(size: 11)).foregroundColor(AisouTheme.faint)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 70)
+        .frame(width: 280, height: 158)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -707,17 +607,27 @@ struct ProfileView: View {
     @EnvironmentObject var store: AisouStore
     let onLogin: () -> Void
     let onLibrary: () -> Void
+    let onTopics: () -> Void
+    let onGbook: () -> Void
+
     @State private var showInfo = false
     @State private var updateInfo: AppUpdateInfo? = nil
     @State private var updateAvailable = false
     @State private var checkingUpdate = false
     @State private var checkMessage: String? = nil
 
+    private var checkTrailing: String {
+        if checkingUpdate { return "检查中…" }
+        if updateAvailable { return "发现新版本 \((updateInfo?.versionName ?? ""))".trimmingCharacters(in: .whitespaces) }
+        if let msg = checkMessage { return msg }
+        return ""
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("我的")
-                    .font(.system(size: 24, weight: .heavy))
+                    .font(.system(size: 23, weight: .heavy))
                     .foregroundColor(AisouTheme.text)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -729,12 +639,44 @@ struct ProfileView: View {
                 }
 
                 VStack(spacing: 0) {
-                    profileRow("我的收藏与观看历史") { onLibrary() }
+                    profileRow("我的片库", action: onLibrary)
+                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
+                    profileRow("求片留言", action: onGbook)
+                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
+                    profileRow("专题", action: onTopics)
                     Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("会员说明") { showInfo = true }
                     Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("检查更新", trailing: checkTrailing) {
-                        Task { await refreshUpdate(manual: true) }
+                        guard !checkingUpdate else { return }
+                        checkingUpdate = true
+                        checkMessage = nil
+                        Task {
+                            let info = await AppUpdate.fetch()
+                            if let info = info {
+                                updateInfo = info
+                                updateAvailable = AppUpdate.evaluate(info)
+                                if updateAvailable {
+                                    checkingUpdate = false
+                                    openUpdate()
+                                } else {
+                                    checkMessage = "已是最新版本"
+                                    checkingUpdate = false
+                                }
+                            } else {
+                                checkMessage = "检查失败，请稍后重试"
+                                checkingUpdate = false
+                            }
+                        }
+                    }
+                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
+                    profileRow("联系我们", trailing: "微信 \(AisouConstants.wechat)") {
+                        UIPasteboard.general.string = AisouConstants.wechat
+                        store.showToast("微信号已复制：\(AisouConstants.wechat)")
+                    }
+                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
+                    profileRow("APP 下载") {
+                        openUpdate()
                     }
                 }
                 .aisouCard(radius: 16)
@@ -744,13 +686,13 @@ struct ProfileView: View {
                     Text("爱搜影视 \(AisouConstants.appVersion) · 原生客户端")
                         .font(.system(size: 11))
                         .foregroundColor(AisouTheme.faint)
-                    if updateAvailable, let info = updateInfo {
+                    if updateAvailable {
                         Button {
                             openUpdate()
                         } label: {
                             HStack(spacing: 3) {
                                 Text("提示更新").font(.system(size: 10, weight: .bold))
-                                if let v = info.versionName, !v.isEmpty {
+                                if let v = updateInfo?.versionName, !v.isEmpty {
                                     Text("v\(v)").font(.system(size: 10))
                                 }
                             }
@@ -765,7 +707,8 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 6)
-                Text("电影 / 剧集 / 综艺 / 动漫 / 短剧")
+
+                Text("电影 / 剧集 / 综艺 / 动漫 / 短剧 / 漫剧")
                     .font(.system(size: 11))
                     .foregroundColor(AisouTheme.faint)
                     .padding(.horizontal, 20)
@@ -775,7 +718,12 @@ struct ProfileView: View {
         .background(AisouTheme.bg)
         .task {
             while !Task.isCancelled {
-                await refreshUpdate(manual: false)
+                let info = await AppUpdate.fetch()
+                if let info = info {
+                    updateInfo = info
+                    updateAvailable = AppUpdate.evaluate(info)
+                    if updateAvailable { checkMessage = nil }
+                }
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
@@ -786,76 +734,34 @@ struct ProfileView: View {
         }
     }
 
-    private var checkTrailing: String {
-        if checkingUpdate { return "检查中…" }
-        if updateAvailable, let info = updateInfo {
-            let v = info.versionName ?? ""
-            return v.isEmpty ? "发现新版本" : "发现新版本 \(v)"
-        }
-        return checkMessage ?? ""
-    }
-
-    private func openUpdate() {
-        if let url = AppUpdate.openURL(updateInfo) {
-            UIApplication.shared.open(url)
-        }
-    }
-
-    @MainActor
-    private func refreshUpdate(manual: Bool) async {
-        if checkingUpdate && manual { return }
-        if manual {
-            checkingUpdate = true
-            checkMessage = nil
-        }
-        let info = await AppUpdate.fetch()
-        if let info = info {
-            updateInfo = info
-            updateAvailable = AppUpdate.evaluate(info)
-            if manual {
-                if updateAvailable {
-                    checkMessage = nil
-                    checkingUpdate = false
-                    openUpdate()
-                    return
-                } else {
-                    checkMessage = "已是最新版本"
-                }
-            } else if updateAvailable {
-                checkMessage = nil
-            }
-        } else if manual {
-            checkMessage = "检查失败，请稍后重试"
-        }
-        checkingUpdate = false
-    }
-
     private var guestCard: some View {
         VStack(spacing: 10) {
-            Image(systemName: "person.crop.circle")
-                .font(.system(size: 48))
+            Image(systemName: "person.fill")
+                .font(.system(size: 28))
                 .foregroundColor(AisouTheme.muted)
+                .frame(width: 58, height: 58)
+                .background(AisouTheme.surface2)
+                .clipShape(Circle())
             Text("登录后解锁会员影片")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(AisouTheme.text)
             Text("注册账号并联系管理员开通会员后即可观看")
                 .font(.system(size: 11))
                 .foregroundColor(AisouTheme.muted)
-            Button(action: onLogin) {
-                Text("登录 / 注册")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 10)
-                    .background(AisouTheme.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 4)
+                .multilineTextAlignment(.center)
+            Button("登录 / 注册", action: onLogin)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 10)
+                .background(AisouTheme.accent)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.plain)
+                .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
-        .padding(20)
-        .aisouCard()
+        .padding(18)
+        .aisouCard(radius: 18)
         .padding(.horizontal, 16)
     }
 
@@ -869,7 +775,7 @@ struct ProfileView: View {
                     .background(AisouTheme.accent.opacity(0.18))
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(store.member?.nickname ?? "影迷")
+                    Text(store.member?.displayName ?? "影迷")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(AisouTheme.text)
                     Text(store.member?.account ?? "")
@@ -878,64 +784,187 @@ struct ProfileView: View {
                 }
                 Spacer()
                 Text(store.member?.isMember == true ? "会员" : "普通用户")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundColor(store.member?.isMember == true ? AisouTheme.gold : AisouTheme.muted)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(store.member?.isMember == true ? AisouTheme.gold.opacity(0.16) : AisouTheme.surface2)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-
-            let m = store.member
-            let status: String = {
-                guard let m = m, m.isMember else { return "未开通会员 · 联系管理员开通后可观看全部影片" }
-                if m.isPermanent { return "永久会员 · 已解锁全部片源" }
-                if let exp = m.expiresAt, !exp.isEmpty { return "会员有效期至 \(exp) · 剩余 \(m.daysLeft ?? 0) 天" }
-                return "会员已生效"
-            }()
-            Text(status)
+            Text(memberStatusText)
                 .font(.system(size: 12))
                 .foregroundColor(store.member?.isMember == true ? AisouTheme.green : AisouTheme.muted)
-
             HStack(spacing: 8) {
-                Button("刷新会员信息") { Task { await store.refreshMember() } }
-                    .font(.system(size: 12))
-                    .foregroundColor(AisouTheme.text)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
-                Button("退出登录") { Task { await store.logout() } }
-                    .font(.system(size: 12))
-                    .foregroundColor(AisouTheme.accent)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                Button {
+                    Task { await store.refreshMember() }
+                } label: {
+                    Text("刷新会员信息")
+                        .font(.system(size: 12))
+                        .foregroundColor(AisouTheme.text)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                Button {
+                    Task {
+                        await store.logout()
+                        store.showToast("已退出登录")
+                    }
+                } label: {
+                    Text("退出登录")
+                        .font(.system(size: 12))
+                        .foregroundColor(AisouTheme.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(16)
-        .aisouCard()
+        .aisouCard(radius: 18)
         .padding(.horizontal, 16)
+    }
+
+    private var memberStatusText: String {
+        guard let m = store.member else { return "未开通会员 · 联系管理员开通后可观看全部影片" }
+        if !m.isMember { return "未开通会员 · 联系管理员开通后可观看全部影片" }
+        if m.isPermanent { return "永久会员 · 已解锁全部片源" }
+        if let exp = m.expiresAt { return "会员有效期至 \(exp) · 剩余 \(m.daysLeft ?? 0) 天" }
+        return "会员已生效"
     }
 
     private func profileRow(_ title: String, trailing: String = "", action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundColor(AisouTheme.text)
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(AisouTheme.text)
                 Spacer()
                 if !trailing.isEmpty {
                     Text(trailing)
                         .font(.system(size: 11))
                         .foregroundColor(trailing.hasPrefix("发现新版本") ? AisouTheme.warm : AisouTheme.muted)
-                        .padding(.trailing, 4)
+                        .lineLimit(1)
                 }
-                Text("›").font(.system(size: 18)).foregroundColor(AisouTheme.faint)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AisouTheme.faint)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 14)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
+
+    private func openUpdate() {
+        if let url = AppUpdate.openURL(updateInfo) {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
+// MARK: - Library
+
+struct LibraryView: View {
+    @EnvironmentObject var store: AisouStore
+    let initialTab: Int
+    let onBack: () -> Void
+    let onMovie: (String) -> Void
+
+    @State private var tab = 0
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TopBarView(title: "我的片库", onBack: onBack)
+            HStack(spacing: 8) {
+                ChipButton(title: "收藏 \(store.favorites.count)", selected: tab == 0) { tab = 0 }
+                ChipButton(title: "历史 \(store.history.count)", selected: tab == 1) { tab = 1 }
+                Spacer()
+                if tab == 1 && !store.history.isEmpty {
+                    Button("清空历史") {
+                        store.clearHistory()
+                    }
+                    .font(.system(size: 12))
+                    .foregroundColor(AisouTheme.muted)
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+
+            if tab == 0 {
+                if store.favorites.isEmpty {
+                    EmptyStateView(icon: "bookmark", title: "还没有收藏影片", sub: "在影片详情页点击收藏即可添加")
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(store.favorites) { m in
+                                PosterCard(movie: m).onTapGesture { onMovie(m.id) }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    }
+                }
+            } else {
+                if store.history.isEmpty {
+                    EmptyStateView(icon: "clock", title: "还没有观看记录", sub: "播放影片后会自动记录到这里")
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(store.history) { h in
+                                Button {
+                                    onMovie(h.movieId)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        RemoteImage(url: h.poster)
+                                            .frame(width: 52, height: 72)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(h.title)
+                                                .font(.system(size: 14, weight: .medium))
+                                                .foregroundColor(AisouTheme.text)
+                                                .lineLimit(1)
+                                            Text([h.episodeName, aisouHistoryTime(h.updated)].filter { !$0.isEmpty }.joined(separator: " · "))
+                                                .font(.system(size: 11))
+                                                .foregroundColor(AisouTheme.muted)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(AisouTheme.faint)
+                                    }
+                                    .padding(10)
+                                    .aisouCard(radius: 12)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    }
+                }
+            }
+        }
+        .background(AisouTheme.bg)
+        .onAppear {
+            store.reloadLocal()
+            tab = min(max(initialTab, 0), 1)
+        }
+    }
+}
+
+private func aisouHistoryTime(_ ts: Double) -> String {
+    guard ts > 0 else { return "" }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "zh_CN")
+    formatter.dateFormat = "MM-dd HH:mm"
+    return formatter.string(from: Date(timeIntervalSince1970: ts))
 }
 
 // MARK: - Auth
@@ -943,6 +972,7 @@ struct ProfileView: View {
 struct AuthView: View {
     @EnvironmentObject var store: AisouStore
     @Environment(\.dismiss) private var dismiss
+
     @State private var mode = 0
     @State private var account = ""
     @State private var password = ""
@@ -952,66 +982,68 @@ struct AuthView: View {
     @State private var error: String? = nil
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text(mode == 0 ? "登录" : "注册")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(AisouTheme.text)
-                    Spacer()
-                    Button(mode == 0 ? "去注册" : "去登录") {
-                        mode = 1 - mode
-                        error = nil
+        ZStack {
+            AisouTheme.bg.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text(mode == 0 ? "登录爱搜影视" : "注册账号")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundColor(AisouTheme.text)
+                        Spacer()
+                        Button("关闭") { dismiss() }
+                            .font(.system(size: 14))
+                            .foregroundColor(AisouTheme.muted)
                     }
-                    .font(.system(size: 13))
-                    .foregroundColor(AisouTheme.accent)
-                }
-                Text(mode == 0 ? "登录后可同步会员权益与解锁片源" : "注册后联系管理员开通会员")
-                    .font(.system(size: 12))
-                    .foregroundColor(AisouTheme.muted)
-
-                AisouTextField(title: "账号（3-30位）", text: $account)
-                AisouTextField(title: "密码（8-72位）", text: $password, secure: true)
-                if mode == 1 {
-                    AisouTextField(title: "确认密码", text: $password2, secure: true)
-                    AisouTextField(title: "昵称（选填）", text: $nickname)
-                }
-                if let error = error {
-                    Text(error).font(.system(size: 12)).foregroundColor(AisouTheme.accent)
-                }
-                Button {
-                    submit()
-                } label: {
                     HStack(spacing: 8) {
-                        if loading { ProgressView().tint(.white) }
-                        Text(loading ? "请稍候…" : (mode == 0 ? "登录" : "注册并登录"))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(.white)
+                        ChipButton(title: "登录", selected: mode == 0) { mode = 0; error = nil }
+                        ChipButton(title: "注册", selected: mode == 1) { mode = 1; error = nil }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(AisouTheme.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(loading || account.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
-                .opacity(account.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty ? 0.5 : 1)
+                    VStack(spacing: 12) {
+                        AisouTextField(title: "账号", text: $account)
+                        AisouTextField(title: "密码", text: $password, secure: true)
+                        if mode == 1 {
+                            AisouTextField(title: "确认密码", text: $password2, secure: true)
+                            AisouTextField(title: "昵称（可选）", text: $nickname)
+                        }
+                    }
+                    .padding(14)
+                    .aisouCard()
 
-                Button("取消") { dismiss() }
-                    .font(.system(size: 13))
-                    .foregroundColor(AisouTheme.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
+                    if let error = error {
+                        Text(error).font(.system(size: 12)).foregroundColor(AisouTheme.accent)
+                    }
+
+                    Button {
+                        submit()
+                    } label: {
+                        HStack {
+                            if loading {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text(mode == 0 ? "登录" : "注册")
+                                    .font(.system(size: 15, weight: .bold))
+                            }
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(AisouTheme.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(loading)
+                }
+                .padding(16)
             }
-            .padding(22)
         }
-        .background(AisouTheme.surface)
+        .preferredColorScheme(.dark)
     }
 
     private func submit() {
         if loading { return }
-        let acc = account.trimmingCharacters(in: .whitespacesAndNewlines)
-        if acc.isEmpty || password.isEmpty {
+        error = nil
+        if account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty {
             error = "请输入账号和密码"
             return
         }
@@ -1020,20 +1052,19 @@ struct AuthView: View {
             return
         }
         loading = true
-        error = nil
         Task {
             do {
                 if mode == 0 {
-                    _ = try await store.login(account: acc, password: password)
+                    _ = try await store.login(account: account, password: password)
                 } else {
-                    _ = try await store.register(account: acc, password: password, passwordConfirm: password2, nickname: nickname)
+                    _ = try await store.register(account: account, password: password, passwordConfirm: password2, nickname: nickname)
                 }
-                store.showToast("登录成功")
+                loading = false
                 dismiss()
             } catch {
+                loading = false
                 self.error = (error as? ApiError)?.message ?? error.localizedDescription
             }
-            loading = false
         }
     }
 }
