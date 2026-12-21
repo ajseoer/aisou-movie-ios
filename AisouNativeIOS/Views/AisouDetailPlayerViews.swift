@@ -199,26 +199,6 @@ struct DetailView: View {
                             if episodes.isEmpty {
                                 Text("暂无可播放剧集").font(.system(size: 12)).foregroundColor(AisouTheme.muted)
                             } else {
-                                Text("选集（共 \(episodes.count) 集）").font(.system(size: 15, weight: .bold)).foregroundColor(AisouTheme.text)
-                                LazyVGrid(columns: episodeColumns, spacing: 8) {
-                                    ForEach(episodes.indices, id: \.self) { idx in
-                                        let ep = episodes[idx]
-                                        Button {
-                                            onPlay(d, sourceIndex, idx)
-                                        } label: {
-                                            Text(ep.name)
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundColor(AisouTheme.text)
-                                                .lineLimit(1)
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 9)
-                                                .background(AisouTheme.surface2)
-                                                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
-                                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
                                 let lastHistory = store.local.history().first(where: { $0.movieId == movieId })
                                 let resumeEpisode: Int = {
                                     guard let h = lastHistory, h.sourceIndex == sourceIndex else { return 0 }
@@ -239,7 +219,29 @@ struct DetailView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
-                                .padding(.top, 4)
+                                Text("选集（共 \(episodes.count) 集）")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(AisouTheme.text)
+                                    .padding(.top, 6)
+                                LazyVGrid(columns: episodeColumns, spacing: 8) {
+                                    ForEach(episodes.indices, id: \.self) { idx in
+                                        let ep = episodes[idx]
+                                        Button {
+                                            onPlay(d, sourceIndex, idx)
+                                        } label: {
+                                            Text(ep.name)
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundColor(AisouTheme.text)
+                                                .lineLimit(1)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 9)
+                                                .background(AisouTheme.surface2)
+                                                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
                             }
                         }
                         .padding(14)
@@ -380,15 +382,6 @@ struct PlayerView: View {
                             .lineLimit(1)
                     }
                     Spacer()
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 40, height: 40)
-                    }
-                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
@@ -566,9 +559,48 @@ struct PlayerView: View {
                     .padding(8)
                 }
             }
+
+            fixedPlayerActions
         }
         .background(Color.black)
         .clipped()
+    }
+
+    private var fixedPlayerActions: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle().fill(Color.black.opacity(0.5)).frame(width: 36, height: 36)
+                AirPlayRoutePicker().frame(width: 36, height: 36)
+            }
+            Button {
+                toggleFullscreen()
+                controlsVisible = true
+                lastInteraction = Date()
+            } label: {
+                Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.black.opacity(0.5))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                showSettings = true
+                lastInteraction = Date()
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.black.opacity(0.5))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.trailing, 8)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
     private var gestureLayer: some View {
@@ -630,41 +662,10 @@ struct PlayerView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white)
                         .monospacedDigit()
-                    Button {
-                        toggleFullscreen()
-                    } label: {
-                        Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 10)
+                .padding(.leading, 10)
+                .padding(.trailing, 124)
                 .padding(.bottom, 6)
-            }
-
-            if isFullscreen {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button {
-                            showSettings = true
-                            lastInteraction = Date()
-                        } label: {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(.white)
-                                .frame(width: 36, height: 36)
-                                .background(Color.black.opacity(0.42))
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
             }
         }
     }
@@ -963,41 +964,6 @@ struct PlayerSettingsSheet: View {
                     .padding(14)
                     .aisouCard()
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("投屏")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(AisouTheme.text)
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("AirPlay 投屏到电视")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundColor(AisouTheme.text)
-                                Text("点击右侧图标选择电视 / 盒子（需同一 Wi-Fi）")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(AisouTheme.muted)
-                            }
-                            Spacer()
-                            AirPlayRoutePicker()
-                                .frame(width: 44, height: 44)
-                        }
-                        Button {
-                            UIPasteboard.general.string = playUrl
-                            onCopy()
-                        } label: {
-                            Text("复制播放地址")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(AisouTheme.text)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(AisouTheme.surface2)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(playUrl.isEmpty)
-                    }
-                    .padding(14)
-                    .aisouCard()
-
                     VStack(alignment: .leading, spacing: 6) {
                         Text("手势操作")
                             .font(.system(size: 14, weight: .bold))
@@ -1007,7 +973,7 @@ struct PlayerSettingsSheet: View {
                             .foregroundColor(AisouTheme.muted)
                             .lineSpacing(4)
                         if !isDirect {
-                            Text("当前为网页播放，跳过、手势与投屏仅在原生播放线路生效。")
+                            Text("当前为网页播放，跳过与手势仅在原生播放线路生效。")
                                 .font(.system(size: 11))
                                 .foregroundColor(AisouTheme.warm)
                         }

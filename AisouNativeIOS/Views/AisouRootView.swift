@@ -627,6 +627,13 @@ struct LibraryView: View {
                 HStack(spacing: 8) {
                     ChipButton(title: "收藏 \(store.favorites.count)", selected: tab == 0) { tab = 0 }
                     ChipButton(title: "历史 \(store.history.count)", selected: tab == 1) { tab = 1 }
+                    if tab == 1 && !store.history.isEmpty {
+                        Spacer()
+                        Button("清空历史") { store.clearHistory() }
+                            .font(.system(size: 12))
+                            .foregroundColor(AisouTheme.muted)
+                            .buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal, 16)
 
@@ -721,13 +728,16 @@ struct ProfileView: View {
                     guestCard
                 }
 
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
                     profileRow("我的收藏与观看历史") { onLibrary() }
+                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("会员说明") { showInfo = true }
+                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("检查更新", trailing: checkTrailing) {
                         Task { await refreshUpdate(manual: true) }
                     }
                 }
+                .aisouCard(radius: 16)
                 .padding(.horizontal, 16)
 
                 HStack(spacing: 8) {
@@ -911,7 +921,7 @@ struct ProfileView: View {
     private func profileRow(_ title: String, trailing: String = "", action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(title).font(.system(size: 14)).foregroundColor(AisouTheme.text)
+                Text(title).font(.system(size: 14, weight: .medium)).foregroundColor(AisouTheme.text)
                 Spacer()
                 if !trailing.isEmpty {
                     Text(trailing)
@@ -923,7 +933,6 @@ struct ProfileView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 14)
-            .aisouCard(radius: 12)
         }
         .buttonStyle(.plain)
     }

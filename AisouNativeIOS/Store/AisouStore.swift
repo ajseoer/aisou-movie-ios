@@ -161,4 +161,9 @@ final class AisouStore: ObservableObject {
         favorites = local.favorites()
         history = local.history()
     }
+
+    func clearHistory() {
+        local.clearHistory()
+        history = []
+    }
 }

@@ -144,8 +144,8 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "3.0.3"
-    static let appBuild = 33
+    static let appVersion = "3.0.4"
+    static let appBuild = 34
 }
 
 struct AppUpdateInfo: Decodable {
