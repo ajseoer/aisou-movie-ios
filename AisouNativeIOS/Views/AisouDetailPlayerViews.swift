@@ -1,5 +1,7 @@
 import SwiftUI
 import AVKit
+import AVFoundation
+import Combine
 import WebKit
 
 struct DetailView: View {
@@ -281,9 +283,35 @@ struct PlayerView: View {
     let route: PlayerRoute
     let onBack: () -> Void
 
+    @AppStorage("aisou_skip_intro") private var skipIntro = true
+    @AppStorage("aisou_skip_outro") private var skipOutro = true
+    @AppStorage("aisou_intro_seconds") private var introSeconds = 90
+    @AppStorage("aisou_outro_seconds") private var outroSeconds = 60
+
     @State private var player = AVPlayer()
     @State private var sourceIndex: Int
     @State private var episodeIndex: Int
+    @State private var isPlaying = false
+    @State private var currentTime: Double = 0
+    @State private var duration: Double = 0
+    @State private var scrubTime: Double? = nil
+    @State private var controlsVisible = true
+    @State private var showSettings = false
+    @State private var hudText: String? = nil
+    @State private var hudToken = 0
+    @State private var lastInteraction = Date()
+    @State private var dragMode = 0
+    @State private var dragStartTime: Double = 0
+    @State private var dragStartBrightness: CGFloat = 0.5
+    @State private var dragTargetTime: Double = 0
+    @State private var introHandled = false
+    @State private var outroHandled = false
+    @State private var endHandled = false
+    @State private var playerError: String? = nil
+    @State private var originalScreenBrightness: CGFloat? = nil
+
+    private let timer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+    private let episodeColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
     init(route: PlayerRoute, onBack: @escaping () -> Void) {
         self.route = route
@@ -313,8 +341,6 @@ struct PlayerView: View {
 
     private var isDirect: Bool { currentEpisode?.isDirect == true }
 
-    private let episodeColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -326,6 +352,7 @@ struct PlayerView: View {
                             .foregroundColor(.white)
                             .frame(width: 40, height: 40)
                     }
+                    .buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(route.movie.title)
                             .font(.system(size: 15, weight: .bold))
@@ -337,6 +364,15 @@ struct PlayerView: View {
                             .lineLimit(1)
                     }
                     Spacer()
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 40, height: 40)
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
@@ -345,15 +381,52 @@ struct PlayerView: View {
                 ZStack {
                     Color.black
                     if isDirect && !playUrl.isEmpty {
-                        VideoPlayer(player: player)
+                        PlayerLayerView(player: player)
                     } else if !playUrl.isEmpty {
                         WebContainerView(urlString: playUrl)
                     } else {
                         Text("暂无可用播放地址").font(.system(size: 13)).foregroundColor(AisouTheme.muted)
                     }
+
+                    if isDirect && !playUrl.isEmpty {
+                        gestureLayer
+                        if controlsVisible || !isPlaying {
+                            controlsLayer
+                        }
+                        if let text = hudText {
+                            hudView(text)
+                        }
+                        if let err = playerError {
+                            Text(err)
+                                .font(.system(size: 12))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Color.black.opacity(0.72))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                    } else if !playUrl.isEmpty {
+                        VStack {
+                            Spacer()
+                            HStack {
+                                Text("网页播放暂不支持手势/跳过，切换原生线路可用")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.black.opacity(0.55))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                Spacer()
+                            }
+                            .padding(8)
+                        }
+                    }
                 }
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
+                .background(Color.black)
+                .clipped()
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -429,20 +502,440 @@ struct PlayerView: View {
                 }
             }
         }
+        .onAppear {
+            originalScreenBrightness = UIScreen.main.brightness
+            player.allowsExternalPlayback = true
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        .onDisappear {
+            player.pause()
+            if let brightness = originalScreenBrightness {
+                UIScreen.main.brightness = brightness
+            }
+        }
+        .onReceive(timer) { _ in
+            syncPlayerState()
+        }
         .task(id: "\(sourceIndex)|\(episodeIndex)") {
             store.addHistory(route.movie, sourceIndex: sourceIndex, episodeIndex: episodeIndex)
+            controlsVisible = true
+            lastInteraction = Date()
             playCurrent()
         }
-        .onDisappear { player.pause() }
+        .sheet(isPresented: $showSettings) {
+            PlayerSettingsSheet(
+                skipIntro: $skipIntro,
+                skipOutro: $skipOutro,
+                introSeconds: $introSeconds,
+                outroSeconds: $outroSeconds,
+                isDirect: isDirect,
+                playUrl: playUrl,
+                onCopy: { showHud("已复制播放地址") }
+            )
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var gestureLayer: some View {
+        GeometryReader { geo in
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        controlsVisible.toggle()
+                    }
+                    lastInteraction = Date()
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 12, coordinateSpace: .local)
+                        .onChanged { value in handleDragChanged(value, in: geo.size) }
+                        .onEnded { value in handleDragEnded(value, in: geo.size) }
+                )
+        }
+    }
+
+    private var controlsLayer: some View {
+        ZStack {
+            Color.black.opacity(0.22)
+            Button {
+                togglePlay()
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 56, height: 56)
+                    .background(Color.black.opacity(0.5))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+
+            VStack {
+                Spacer()
+                HStack(spacing: 8) {
+                    Text(formatTime(scrubTime ?? currentTime))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white)
+                        .monospacedDigit()
+                    Slider(
+                        value: Binding(
+                            get: { min(max(scrubTime ?? currentTime, 0), max(duration, 1)) },
+                            set: { scrubTime = $0 }
+                        ),
+                        in: 0...max(duration, 1),
+                        onEditingChanged: { editing in
+                            lastInteraction = Date()
+                            if !editing {
+                                if let target = scrubTime { seek(to: target) }
+                                scrubTime = nil
+                            }
+                        }
+                    )
+                    .tint(AisouTheme.accent)
+                    Text(formatTime(duration))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white)
+                        .monospacedDigit()
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    private func hudView(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundColor(.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color.black.opacity(0.68))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func showHud(_ text: String, autoHide: Bool = true) {
+        hudText = text
+        hudToken += 1
+        let token = hudToken
+        if autoHide {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                if hudToken == token {
+                    hudText = nil
+                }
+            }
+        }
+    }
+
+    private func handleDragChanged(_ value: DragGesture.Value, in size: CGSize) {
+        let tx = value.translation.width
+        let ty = value.translation.height
+        if dragMode == 0 {
+            dragStartTime = currentTime
+            dragStartBrightness = UIScreen.main.brightness
+            dragMode = abs(tx) >= abs(ty) ? 1 : 2
+        }
+        if dragMode == 1 {
+            let delta = Double(tx / max(size.width, 1)) * 120.0
+            let target = min(max(dragStartTime + delta, 0), max(duration, 0))
+            dragTargetTime = target
+            let deltaSeconds = Int((target - dragStartTime).rounded())
+            let prefix = deltaSeconds >= 0 ? "快进 +\(deltaSeconds)s" : "快退 \(deltaSeconds)s"
+            showHud("\(prefix)\n\(formatTime(target)) / \(formatTime(duration))")
+        } else {
+            let delta = Double(-ty / max(size.height, 1))
+            let brightness = min(max(dragStartBrightness + CGFloat(delta), 0.02), 1.0)
+            UIScreen.main.brightness = brightness
+            showHud("亮度 \(Int((brightness * 100).rounded()))%")
+        }
+        lastInteraction = Date()
+    }
+
+    private func handleDragEnded(_ value: DragGesture.Value, in size: CGSize) {
+        if dragMode == 1 {
+            let target = dragTargetTime
+            seek(to: target)
+            showHud("已跳转至 \(formatTime(target))")
+        }
+        dragMode = 0
+        lastInteraction = Date()
+    }
+
+    private func togglePlay() {
+        controlsVisible = true
+        lastInteraction = Date()
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+        } else {
+            if player.currentItem == nil || (duration > 0 && currentTime >= duration - 0.5) {
+                playCurrent()
+            } else {
+                player.play()
+                isPlaying = true
+            }
+        }
     }
 
     private func playCurrent() {
         guard isDirect, !playUrl.isEmpty, let url = URL(string: playUrl) else {
             player.pause()
+            isPlaying = false
             return
         }
+        introHandled = false
+        outroHandled = false
+        endHandled = false
+        currentTime = 0
+        duration = 0
+        scrubTime = nil
+        playerError = nil
+        player.allowsExternalPlayback = true
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.play()
+        isPlaying = true
+    }
+
+    private func seek(to seconds: Double) {
+        guard seconds.isFinite else { return }
+        let upper = duration > 0 ? duration : seconds
+        let clamped = min(max(seconds, 0), upper)
+        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        currentTime = clamped
+    }
+
+    private func syncPlayerState() {
+        guard isDirect else { return }
+        let t = player.currentTime().seconds
+        if t.isFinite {
+            let positive = max(0, t)
+            if abs(positive - currentTime) > 0.05 { currentTime = positive }
+        }
+        if let item = player.currentItem {
+            let d = item.duration.seconds
+            if d.isFinite && d > 0 && abs(d - duration) > 0.2 {
+                duration = d
+            }
+            if let err = item.error {
+                playerError = "播放失败：\(err.localizedDescription)"
+            }
+        }
+        let playing = player.timeControlStatus == .playing
+        if isPlaying != playing { isPlaying = playing }
+
+        handleAutoSkip()
+
+        if !endHandled, duration > 1, currentTime >= duration - 0.35, !playing {
+            endHandled = true
+            if episodeIndex < episodes.count - 1 {
+                episodeIndex += 1
+            } else {
+                controlsVisible = true
+            }
+        }
+        if controlsVisible && isPlaying && Date().timeIntervalSince(lastInteraction) > 3.5 {
+            controlsVisible = false
+        }
+    }
+
+    private func handleAutoSkip() {
+        guard isDirect, duration > 1 else { return }
+        if skipIntro && !introHandled {
+            let intro = Double(introSeconds)
+            if intro > 0 && intro < duration - 5 {
+                if currentTime < intro - 0.5 {
+                    seek(to: intro)
+                }
+                introHandled = true
+            } else {
+                introHandled = true
+            }
+        }
+        if skipOutro && !outroHandled {
+            let outro = Double(outroSeconds)
+            if outro > 0 && outro < duration && duration > 60 {
+                if currentTime >= duration - outro {
+                    outroHandled = true
+                    if episodeIndex < episodes.count - 1 {
+                        episodeIndex += 1
+                    } else {
+                        seek(to: max(duration - 0.3, 0))
+                    }
+                }
+            }
+        }
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite && seconds > 0 else { return "00:00" }
+        let total = Int(seconds)
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
+}
+
+struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> AisouPlayerLayerView {
+        let view = AisouPlayerLayerView()
+        view.backgroundColor = .black
+        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateUIView(_ uiView: AisouPlayerLayerView, context: Context) {
+        uiView.playerLayer.player = player
+        uiView.playerLayer.videoGravity = .resizeAspect
+    }
+}
+
+final class AisouPlayerLayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+struct AirPlayRoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .white
+        view.activeTintColor = UIColor(red: 1.0, green: 0.30, blue: 0.30, alpha: 1.0)
+        view.prioritizesVideoDevices = true
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+struct PlayerSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var skipIntro: Bool
+    @Binding var skipOutro: Bool
+    @Binding var introSeconds: Int
+    @Binding var outroSeconds: Int
+    let isDirect: Bool
+    let playUrl: String
+    let onCopy: () -> Void
+
+    var body: some View {
+        ZStack {
+            AisouTheme.bg.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("播放设置")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(AisouTheme.text)
+                        Spacer()
+                        Button("完成") { dismiss() }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(AisouTheme.accent)
+                    }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle(isOn: $skipIntro) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("跳过片头")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(AisouTheme.text)
+                                Text("从片头时长结束后开始播放")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(AisouTheme.muted)
+                            }
+                        }
+                        .tint(AisouTheme.accent)
+                        if skipIntro {
+                            Stepper(value: $introSeconds, in: 10...600, step: 10) {
+                                Text("片头时长：\(introSeconds) 秒")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(AisouTheme.text)
+                            }
+                            .tint(AisouTheme.accent)
+                        }
+                        Divider().background(AisouTheme.line)
+                        Toggle(isOn: $skipOutro) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("跳过片尾")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(AisouTheme.text)
+                                Text("自动跳过片尾并播放下一集")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(AisouTheme.muted)
+                            }
+                        }
+                        .tint(AisouTheme.accent)
+                        if skipOutro {
+                            Stepper(value: $outroSeconds, in: 10...600, step: 10) {
+                                Text("片尾时长：\(outroSeconds) 秒")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(AisouTheme.text)
+                            }
+                            .tint(AisouTheme.accent)
+                        }
+                    }
+                    .padding(14)
+                    .aisouCard()
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("投屏")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(AisouTheme.text)
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("AirPlay 投屏到电视")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(AisouTheme.text)
+                                Text("点击右侧图标选择电视 / 盒子（需同一 Wi-Fi）")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(AisouTheme.muted)
+                            }
+                            Spacer()
+                            AirPlayRoutePicker()
+                                .frame(width: 44, height: 44)
+                        }
+                        Button {
+                            UIPasteboard.general.string = playUrl
+                            onCopy()
+                        } label: {
+                            Text("复制播放地址")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(AisouTheme.text)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(AisouTheme.surface2)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(playUrl.isEmpty)
+                    }
+                    .padding(14)
+                    .aisouCard()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("手势操作")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(AisouTheme.text)
+                        Text("左右滑动画面：快进 / 快退\n上下滑动画面：调节屏幕亮度\n点击画面：显示 / 隐藏控制栏")
+                            .font(.system(size: 12))
+                            .foregroundColor(AisouTheme.muted)
+                            .lineSpacing(4)
+                        if !isDirect {
+                            Text("当前为网页播放，跳过、手势与投屏仅在原生播放线路生效。")
+                                .font(.system(size: 11))
+                                .foregroundColor(AisouTheme.warm)
+                        }
+                    }
+                    .padding(14)
+                    .aisouCard()
+                }
+                .padding(16)
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 
