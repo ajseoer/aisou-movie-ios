@@ -518,7 +518,7 @@ struct NewsDetailView: View {
                             .font(.system(size: 21, weight: .heavy))
                             .foregroundColor(AisouTheme.text)
                             .lineSpacing(4)
-                        let metaParts: [String?] = [
+                        let metaParts: [String] = [
                             a.source.isEmpty ? nil : "来源：\(a.source)",
                             a.author.isEmpty ? nil : a.author,
                             a.timeText.isEmpty ? nil : a.timeText

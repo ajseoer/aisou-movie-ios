@@ -583,7 +583,7 @@ private struct HeroCard: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.white)
                     .lineLimit(1)
-                let metaParts: [String?] = [
+                let metaParts: [String] = [
                     movie.score.flatMap { $0 > 0 ? String(format: "%.1f分", $0) : nil },
                     movie.year.map { String($0) },
                     movie.typeName.isEmpty ? nil : movie.typeName,
