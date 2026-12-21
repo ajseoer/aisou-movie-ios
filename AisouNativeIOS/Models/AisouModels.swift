@@ -144,8 +144,8 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "3.0.1"
-    static let appBuild = 31
+    static let appVersion = "3.0.2"
+    static let appBuild = 32
 }
 
 struct AppUpdateInfo: Decodable {
@@ -177,11 +177,42 @@ enum AppUpdate {
         }
     }
 
+    static func evaluate(_ info: AppUpdateInfo?) -> Bool {
+        guard let info = info else { return false }
+        let defaults = UserDefaults.standard
+        let savedVersion = defaults.string(forKey: "aisou_update_app_version") ?? ""
+        let savedSignature = defaults.string(forKey: "aisou_update_signature") ?? ""
+        let signature = signatureOf(info)
+        let versionNewer = isVersionNewer(info)
+        if savedVersion != AisouConstants.appVersion || savedSignature.isEmpty {
+            defaults.set(AisouConstants.appVersion, forKey: "aisou_update_app_version")
+            defaults.set(signature, forKey: "aisou_update_signature")
+            return versionNewer
+        }
+        return versionNewer || savedSignature != signature
+    }
+
     static func hasUpdate(_ info: AppUpdateInfo?) -> Bool {
         guard let info = info else { return false }
+        return isVersionNewer(info)
+    }
+
+    private static func isVersionNewer(_ info: AppUpdateInfo) -> Bool {
         if let code = info.versionCode, code > AisouConstants.appBuild { return true }
         if let name = info.versionName, compareVersion(name, AisouConstants.appVersion) > 0 { return true }
         return false
+    }
+
+    private static func signatureOf(_ info: AppUpdateInfo) -> String {
+        return [
+            info.versionName ?? "",
+            String(info.versionCode ?? 0),
+            info.updatedAt ?? "",
+            info.notes ?? "",
+            info.androidUrl ?? "",
+            info.iosUrl ?? "",
+            info.pageUrl ?? ""
+        ].joined(separator: "|")
     }
 
     static func openURL(_ info: AppUpdateInfo?) -> URL? {

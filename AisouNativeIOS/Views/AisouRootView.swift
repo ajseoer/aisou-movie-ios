@@ -75,7 +75,11 @@ struct AisouRootView: View {
                 .environmentObject(store)
                 .presentationDetents([.medium, .large])
         }
-        .task { await store.bootstrap() }
+        .task {
+            await store.bootstrap()
+            let info = await AppUpdate.fetch()
+            _ = AppUpdate.evaluate(info)
+        }
         .onChange(of: tab) { newValue in
             if newValue == 3 { store.reloadLocal() }
         }
@@ -669,6 +673,7 @@ struct ProfileView: View {
     let onLibrary: () -> Void
     @State private var showInfo = false
     @State private var updateInfo: AppUpdateInfo? = nil
+    @State private var updateAvailable = false
     @State private var checkingUpdate = false
     @State private var checkMessage: String? = nil
 
@@ -700,7 +705,7 @@ struct ProfileView: View {
                     Text("爱搜影视 \(AisouConstants.appVersion) · 原生客户端")
                         .font(.system(size: 11))
                         .foregroundColor(AisouTheme.faint)
-                    if let info = updateInfo, AppUpdate.hasUpdate(info) {
+                    if updateAvailable, let info = updateInfo {
                         Button {
                             openUpdate()
                         } label: {
@@ -744,7 +749,7 @@ struct ProfileView: View {
 
     private var checkTrailing: String {
         if checkingUpdate { return "检查中…" }
-        if let info = updateInfo, AppUpdate.hasUpdate(info) {
+        if updateAvailable, let info = updateInfo {
             let v = info.versionName ?? ""
             return v.isEmpty ? "发现新版本" : "发现新版本 \(v)"
         }
@@ -767,14 +772,18 @@ struct ProfileView: View {
         let info = await AppUpdate.fetch()
         if let info = info {
             updateInfo = info
+            updateAvailable = AppUpdate.evaluate(info)
             if manual {
-                if AppUpdate.hasUpdate(info) {
+                if updateAvailable {
+                    checkMessage = nil
                     checkingUpdate = false
                     openUpdate()
                     return
                 } else {
                     checkMessage = "已是最新版本"
                 }
+            } else if updateAvailable {
+                checkMessage = nil
             }
         } else if manual {
             checkMessage = "检查失败，请稍后重试"
