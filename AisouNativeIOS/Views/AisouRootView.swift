@@ -477,7 +477,6 @@ struct HomeView: View {
     let onGbook: () -> Void
 
     @State private var offsets: [String: Int] = [:]
-    @State private var showCopyright = false
 
     private var wide: Bool { hSizeClass == .regular }
 
@@ -563,7 +562,7 @@ struct HomeView: View {
                 .padding(.vertical, 8)
                 .background(AisouTheme.headerBlue.ignoresSafeArea(edges: .top))
 
-                // 白色品牌区：Logo + 爱搜影视 + 版本胶囊（与爱剧AI同行同位置）+ 更新提示 + 版权更新提示
+                // 白色品牌区：Logo + 爱搜影视 + 版本胶囊 + 更新提示
                 HStack(spacing: 6) {
                     Text("爱")
                         .font(.system(size: 18, weight: .heavy))
@@ -600,19 +599,6 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Button {
-                        showCopyright = true
-                    } label: {
-                        Text("版权更新提示")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(AisouTheme.gold)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .background(Color(hex: 0xFFF4DE))
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .lineLimit(1)
-                    }
-                    .buttonStyle(.plain)
                     Spacer(minLength: 2)
                     Button {
                         Task { await store.loadHome() }
@@ -767,11 +753,6 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(AisouTheme.surface)
-        .alert("版权更新提示", isPresented: $showCopyright) {
-            Button("知道了", role: .cancel) {}
-        } message: {
-            Text("本站所有影片资料与播放资源均来自互联网公开引用站点，仅供学习交流，版权归原作者及版权方所有。如内容涉及侵权，请联系管理员（微信：aisoboke）删除处理。\n\n影片、榜单、专题、资讯与求片留言内容随爱搜电影网实时同步更新。")
-        }
     }
 }
 
