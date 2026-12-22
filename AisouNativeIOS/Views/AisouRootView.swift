@@ -101,7 +101,8 @@ struct AisouRootView: View {
                             },
                             onVariety: {
                                 categoryKey = "variety"; categoryTypeId = 0; categoryArea = ""; categorySort = "time"; goMain(1)
-                            }
+                            },
+                            onProfile: { push(.profile) }
                         )
                     }
                 }
@@ -176,6 +177,20 @@ struct AisouRootView: View {
                         onGbook: { push(.gbook) },
                         showTopTitle: false
                     )
+                    AisouBottomBarView(
+                        selected: "profile",
+                        onHome: { goMain(0) },
+                        onMovie: {
+                            categoryKey = "movie"; categoryTypeId = 0; categoryArea = ""; categorySort = "time"; goMain(1)
+                        },
+                        onSeries: {
+                            categoryKey = "series"; categoryTypeId = 0; categoryArea = ""; categorySort = "time"; goMain(1)
+                        },
+                        onVariety: {
+                            categoryKey = "variety"; categoryTypeId = 0; categoryArea = ""; categorySort = "time"; goMain(1)
+                        },
+                        onProfile: {}
+                    )
                 }
             }
 
@@ -230,6 +245,7 @@ struct AisouBottomBarView: View {
     let onMovie: () -> Void
     let onSeries: () -> Void
     let onVariety: () -> Void
+    let onProfile: () -> Void
 
     private func item(_ title: String, icon: String, key: String, action: @escaping () -> Void) -> some View {
         let active = selected == key
@@ -255,6 +271,7 @@ struct AisouBottomBarView: View {
                 item("电影", icon: "film.fill", key: "movie", action: onMovie)
                 item("电视剧", icon: "tv.fill", key: "series", action: onSeries)
                 item("综艺", icon: "sparkles.tv.fill", key: "variety", action: onVariety)
+                item("我的", icon: "person.fill", key: "profile", action: onProfile)
             }
             .background(AisouTheme.surface)
         }
