@@ -624,7 +624,6 @@ struct HomeView: View {
                         navTab("综艺") { onCategory("variety", 0) }
                         navTab("动漫") { onCategory("anime", 0) }
                         navTab("资讯", action: onNews)
-                        navTab("专题", action: onTopics)
                         navTab("留言", action: onGbook)
                     }
                     .padding(.horizontal, 4)
@@ -864,8 +863,6 @@ struct ProfileView: View {
                     profileRow("我的片库", action: onLibrary)
                     Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("求片留言", action: onGbook)
-                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
-                    profileRow("专题", action: onTopics)
                     Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("会员说明") { showInfo = true }
                     Divider().background(AisouTheme.line).padding(.horizontal, 14)
