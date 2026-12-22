@@ -208,7 +208,7 @@ struct AisouRootView: View {
                         updateInfo = info
                         let newer = AppUpdate.hasUpdate(info)
                         versionUpdate = newer
-                        updateAvailable = AppUpdate.evaluate(info) || newer
+                        updateAvailable = newer
                     }
                 }
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -481,11 +481,8 @@ struct HomeView: View {
     private var wide: Bool { hSizeClass == .regular }
 
     private var updateLabel: String {
-        if versionUpdate {
-            let v = (updateInfo?.versionName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return v.isEmpty ? "发现新版本" : "有更新 v\(v)"
-        }
-        return "网页端有更新"
+        let v = (updateInfo?.versionName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return v.isEmpty ? "发现新版本" : "有更新 v\(v)"
     }
 
     private func sectionSymbol(_ category: String) -> String {

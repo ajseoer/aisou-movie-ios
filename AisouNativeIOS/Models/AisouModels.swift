@@ -269,8 +269,8 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "4.0.8"
-    static let appBuild = 48
+    static let appVersion = "4.0.9"
+    static let appBuild = 49
     static let wechat = "aisoboke"
 }
 
@@ -303,19 +303,10 @@ enum AppUpdate {
         }
     }
 
+    /// 仅 App 版本高于当前版本时才提示更新，网页端内容变化不再触发更新提示。
     static func evaluate(_ info: AppUpdateInfo?) -> Bool {
         guard let info = info else { return false }
-        let defaults = UserDefaults.standard
-        let savedVersion = defaults.string(forKey: "aisou_update_app_version") ?? ""
-        let savedSignature = defaults.string(forKey: "aisou_update_signature") ?? ""
-        let signature = signatureOf(info)
-        let versionNewer = isVersionNewer(info)
-        if savedVersion != AisouConstants.appVersion || savedSignature.isEmpty {
-            defaults.set(AisouConstants.appVersion, forKey: "aisou_update_app_version")
-            defaults.set(signature, forKey: "aisou_update_signature")
-            return versionNewer
-        }
-        return versionNewer || savedSignature != signature
+        return isVersionNewer(info)
     }
 
     static func hasUpdate(_ info: AppUpdateInfo?) -> Bool {
