@@ -246,6 +246,8 @@ struct HistoryItem: Codable, Identifiable, Equatable {
     var episodeIndex: Int
     var sourceIndex: Int
     var updated: Double
+    var position: Double?
+    var duration: Double?
     var id: String { movieId }
 }
 
@@ -269,8 +271,8 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "4.0.16"
-    static let appBuild = 56
+    static let appVersion = "4.0.17"
+    static let appBuild = 57
     static let wechat = "aisoboke"
 }
 

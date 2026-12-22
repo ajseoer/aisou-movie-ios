@@ -48,11 +48,34 @@ final class AisouLocalStore {
             }
             return detail.episodes.indices.contains(episodeIndex) ? detail.episodes[episodeIndex] : nil
         }()
-        var list = history().filter { $0.movieId != detail.id }
+        let old = history()
+        let existing = old.first { $0.movieId == detail.id }
+        let sameEpisode = existing != nil && existing?.sourceIndex == sourceIndex && existing?.episodeIndex == episodeIndex
+        var list = old.filter { $0.movieId != detail.id }
         list.insert(HistoryItem(movieId: detail.id, title: detail.title, poster: detail.poster,
                                 episodeName: ep?.name ?? "", episodeIndex: episodeIndex,
-                                sourceIndex: sourceIndex, updated: Date().timeIntervalSince1970), at: 0)
-        if let data = try? JSONEncoder().encode(Array(list.prefix(60))) {
+                                sourceIndex: sourceIndex, updated: Date().timeIntervalSince1970,
+                                position: sameEpisode ? existing?.position : nil,
+                                duration: sameEpisode ? existing?.duration : nil), at: 0)
+        saveHistory(Array(list.prefix(60)))
+    }
+
+    func updateHistoryProgress(movieId: String, sourceIndex: Int, episodeIndex: Int, position: Double, duration: Double) {
+        var list = history()
+        guard let idx = list.firstIndex(where: { $0.movieId == movieId && $0.sourceIndex == sourceIndex && $0.episodeIndex == episodeIndex }) else { return }
+        var item = list[idx]
+        var pos = position.isFinite ? max(0, position) : 0
+        let dur = duration.isFinite ? max(0, duration) : 0
+        if dur > 0 && pos >= dur - 3 { pos = 0 }
+        item.position = pos
+        item.duration = dur
+        item.updated = Date().timeIntervalSince1970
+        list[idx] = item
+        saveHistory(list)
+    }
+
+    private func saveHistory(_ list: [HistoryItem]) {
+        if let data = try? JSONEncoder().encode(list) {
             defaults.set(data, forKey: "aisou_history")
             // 同步落盘，避免播放后立即退出/杀进程时记录丢失
             defaults.synchronize()
@@ -198,6 +221,10 @@ final class AisouStore: ObservableObject {
     func addHistory(_ detail: MovieDetail, sourceIndex: Int, episodeIndex: Int) {
         local.addHistory(detail, sourceIndex: sourceIndex, episodeIndex: episodeIndex)
         history = local.history()
+    }
+
+    func updateHistoryProgress(movieId: String, sourceIndex: Int, episodeIndex: Int, position: Double, duration: Double) {
+        local.updateHistoryProgress(movieId: movieId, sourceIndex: sourceIndex, episodeIndex: episodeIndex, position: position, duration: duration)
     }
 
     func reloadLocal() {

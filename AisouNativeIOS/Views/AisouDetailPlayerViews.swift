@@ -388,6 +388,9 @@ struct PlayerView: View {
     @State private var endHandled = false
     @State private var playerError: String? = nil
     @State private var originalScreenBrightness: CGFloat? = nil
+    @State private var pendingResume: Double = 0
+    @State private var resumeApplied = false
+    @State private var lastProgressSave = Date.distantPast
 
     private let timer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
     private let episodeColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
@@ -481,6 +484,7 @@ struct PlayerView: View {
                         if episodes.count > 1 {
                             HStack(spacing: 8) {
                                 Button("上一集") {
+                                    saveProgressNow()
                                     if episodeIndex > 0 { episodeIndex -= 1 }
                                 }
                                 .disabled(episodeIndex <= 0)
@@ -490,6 +494,7 @@ struct PlayerView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
 
                                 Button("下一集") {
+                                    saveProgressNow()
                                     if episodeIndex < episodes.count - 1 { episodeIndex += 1 }
                                 }
                                 .disabled(episodeIndex >= episodes.count - 1)
@@ -522,6 +527,7 @@ struct PlayerView: View {
                             ForEach(episodes.indices, id: \.self) { idx in
                                 let ep = episodes[idx]
                                 Button {
+                                    saveProgressNow()
                                     episodeIndex = idx
                                 } label: {
                                     Text(ep.name)
@@ -555,6 +561,7 @@ struct PlayerView: View {
                 isFullscreen = false
                 applyOrientation(landscape: false)
             }
+            saveProgressNow()
             player.pause()
             if let brightness = originalScreenBrightness {
                 UIScreen.main.brightness = brightness
@@ -564,7 +571,12 @@ struct PlayerView: View {
             syncPlayerState()
         }
         .task(id: "\(sourceIndex)|\(episodeIndex)") {
+            let prev = store.local.history().first {
+                $0.movieId == route.movie.id && $0.sourceIndex == sourceIndex && $0.episodeIndex == episodeIndex
+            }
             store.addHistory(route.movie, sourceIndex: sourceIndex, episodeIndex: episodeIndex)
+            pendingResume = prev?.position ?? 0
+            resumeApplied = false
             controlsVisible = true
             lastInteraction = Date()
             playCurrent()
@@ -826,10 +838,12 @@ struct PlayerView: View {
         controlsVisible = true
         lastInteraction = Date()
         if isPlaying {
+            saveProgressNow()
             player.pause()
             isPlaying = false
         } else {
             if player.currentItem == nil || (duration > 0 && currentTime >= duration - 0.5) {
+                pendingResume = 0
                 playCurrent()
             } else {
                 player.play()
@@ -855,10 +869,30 @@ struct PlayerView: View {
         playerError = nil
         isLoading = true
         isBuffering = false
+        resumeApplied = false
+        lastProgressSave = Date.distantPast
         player.allowsExternalPlayback = true
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.play()
         isPlaying = true
+    }
+
+    private func saveProgressNow() {
+        guard isDirect else { return }
+        var pos = currentTime
+        if !pos.isFinite || pos <= 0 {
+            let t = player.currentTime().seconds
+            pos = t.isFinite ? max(0, t) : 0
+        }
+        guard pos > 0 else { return }
+        var dur = duration
+        if (!dur.isFinite || dur <= 0), let item = player.currentItem {
+            let d = item.duration.seconds
+            dur = d.isFinite ? max(0, d) : 0
+        }
+        store.updateHistoryProgress(movieId: route.movie.id, sourceIndex: sourceIndex, episodeIndex: episodeIndex,
+                                    position: pos, duration: dur.isFinite ? dur : 0)
+        lastProgressSave = Date()
     }
 
     private func seek(to seconds: Double) {
@@ -891,6 +925,19 @@ struct PlayerView: View {
             } else if item.status == .readyToPlay && player.timeControlStatus == .playing {
                 isLoading = false
             }
+            if item.status == .readyToPlay && !resumeApplied {
+                let d = item.duration.seconds
+                if pendingResume > 3, d.isFinite, d > 0, pendingResume < d - 3 {
+                    seek(to: pendingResume)
+                    showHud("已从 \(formatTime(pendingResume)) 继续播放")
+                }
+                resumeApplied = true
+            }
+        }
+        if currentTime > 0, Date().timeIntervalSince(lastProgressSave) >= 2 {
+            store.updateHistoryProgress(movieId: route.movie.id, sourceIndex: sourceIndex, episodeIndex: episodeIndex,
+                                        position: currentTime, duration: duration)
+            lastProgressSave = Date()
         }
         let playing = player.timeControlStatus == .playing
         if isPlaying != playing { isPlaying = playing }
@@ -909,6 +956,7 @@ struct PlayerView: View {
         if !endHandled, duration > 1, currentTime >= duration - 0.35, !playing {
             endHandled = true
             if episodeIndex < episodes.count - 1 {
+                saveProgressNow()
                 episodeIndex += 1
             } else {
                 controlsVisible = true
@@ -938,6 +986,7 @@ struct PlayerView: View {
                 if currentTime >= duration - outro {
                     outroHandled = true
                     if episodeIndex < episodes.count - 1 {
+                        saveProgressNow()
                         episodeIndex += 1
                     } else {
                         seek(to: max(duration - 0.3, 0))

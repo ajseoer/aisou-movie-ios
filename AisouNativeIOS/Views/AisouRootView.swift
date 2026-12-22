@@ -1175,7 +1175,7 @@ struct LibraryView: View {
                                                 .font(.system(size: 14, weight: .medium))
                                                 .foregroundColor(AisouTheme.text)
                                                 .lineLimit(1)
-                                            Text([h.episodeName, aisouHistoryTime(h.updated)].filter { !$0.isEmpty }.joined(separator: " · "))
+                                            Text([h.episodeName, aisouHistoryProgress(h.position), aisouHistoryTime(h.updated)].filter { !$0.isEmpty }.joined(separator: " · "))
                                                 .font(.system(size: 11))
                                                 .foregroundColor(AisouTheme.muted)
                                                 .lineLimit(1)
@@ -1211,6 +1211,16 @@ private func aisouHistoryTime(_ ts: Double) -> String {
     formatter.locale = Locale(identifier: "zh_CN")
     formatter.dateFormat = "MM-dd HH:mm"
     return formatter.string(from: Date(timeIntervalSince1970: ts))
+}
+
+private func aisouHistoryProgress(_ pos: Double?) -> String {
+    guard let p = pos, p.isFinite, p >= 1 else { return "" }
+    let total = Int(p)
+    let h = total / 3600
+    let m = (total % 3600) / 60
+    let s = total % 60
+    let t = h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    return "看到 \(t)"
 }
 
 // MARK: - Auth
