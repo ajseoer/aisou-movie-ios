@@ -199,13 +199,8 @@ final class AisouApi {
             req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: req)
-        } catch {
-            throw ApiError(error.localizedDescription.isEmpty ? "无法连接服务器，请检查网络" : error.localizedDescription)
-        }
+        let attempts = body == nil ? 3 : 1
+        let (data, response) = try await fetchWithRetry(req, attempts: attempts)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         if status >= 400 {
@@ -217,6 +212,52 @@ final class AisouApi {
             throw ApiError((obj["msg"] as? String)?.nonEmpty ?? "请求失败", status)
         }
         return obj
+    }
+
+    private func fetchWithRetry(_ request: URLRequest, attempts: Int) async throws -> (Data, URLResponse) {
+        var lastError: Error?
+        for attempt in 0..<max(1, attempts) {
+            var current = request
+            if attempt > 0 {
+                current.setValue("close", forHTTPHeaderField: "Connection")
+            }
+            do {
+                return try await URLSession.shared.data(for: current)
+            } catch {
+                lastError = error
+                if attempt < attempts - 1 {
+                    let delay = UInt64(450_000_000) * UInt64(attempt + 1)
+                    try? await Task.sleep(nanoseconds: delay)
+                }
+            }
+        }
+        throw ApiError(friendlyNetworkMessage(lastError))
+    }
+
+    private func friendlyNetworkMessage(_ error: Error?) -> String {
+        guard let error = error else { return "无法连接服务器，请检查网络" }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain {
+            switch ns.code {
+            case NSURLErrorTimedOut:
+                return "连接超时，请检查网络后重试"
+            case NSURLErrorNotConnectedToInternet, NSURLErrorCannotFindHost,
+                 NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed:
+                return "网络不可用，请检查网络连接"
+            case NSURLErrorNetworkConnectionLost:
+                return "网络连接中断，请点击重试"
+            default:
+                break
+            }
+        }
+        let msg = error.localizedDescription.lowercased()
+        if msg.contains("connection") && (msg.contains("closed") || msg.contains("lost") || msg.contains("reset")) {
+            return "网络连接中断，请点击重试"
+        }
+        if msg.contains("timeout") || msg.contains("timed out") {
+            return "连接超时，请检查网络后重试"
+        }
+        return "无法连接服务器，请检查网络"
     }
 
     private func parseSections(_ arr: [[String: Any]]?) -> [HomeSection] {
