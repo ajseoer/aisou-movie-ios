@@ -23,6 +23,9 @@ struct AisouRootView: View {
     @State private var categoryTypeId = 0
     @State private var categoryArea = ""
     @State private var categorySort = "time"
+    @State private var updateInfo: AppUpdateInfo? = nil
+    @State private var updateAvailable = false
+    @State private var versionUpdate = false
 
     private var current: AppRoute { stack.last ?? .main }
 
@@ -52,6 +55,9 @@ struct AisouRootView: View {
                                 loggedIn: store.loggedIn,
                                 onLogin: { showAuth = true },
                                 onProfile: { push(.profile) },
+                                updateInfo: updateInfo,
+                                updateAvailable: updateAvailable,
+                                versionUpdate: versionUpdate,
                                 onSearch: { push(.search) },
                                 onMovie: { push(.detail($0)) },
                                 onCategory: { key, typeId in
@@ -196,8 +202,17 @@ struct AisouRootView: View {
         }
         .task {
             await store.bootstrap()
-            let info = await AppUpdate.fetch()
-            _ = AppUpdate.evaluate(info)
+            while !Task.isCancelled {
+                if let info = await AppUpdate.fetch() {
+                    await MainActor.run {
+                        updateInfo = info
+                        let newer = AppUpdate.hasUpdate(info)
+                        versionUpdate = newer
+                        updateAvailable = AppUpdate.evaluate(info) || newer
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
         }
         .onAppear {
             let appearance = UITabBarAppearance()
@@ -450,6 +465,9 @@ struct HomeView: View {
     let loggedIn: Bool
     let onLogin: () -> Void
     let onProfile: () -> Void
+    let updateInfo: AppUpdateInfo?
+    let updateAvailable: Bool
+    let versionUpdate: Bool
     let onSearch: () -> Void
     let onMovie: (String) -> Void
     let onCategory: (String, Int) -> Void
@@ -462,6 +480,14 @@ struct HomeView: View {
     @State private var showCopyright = false
 
     private var wide: Bool { hSizeClass == .regular }
+
+    private var updateLabel: String {
+        if versionUpdate {
+            let v = (updateInfo?.versionName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? "发现新版本" : "有更新 v\(v)"
+        }
+        return "网页端有更新"
+    }
 
     private func sectionSymbol(_ category: String) -> String {
         switch category {
@@ -537,7 +563,7 @@ struct HomeView: View {
                 .padding(.vertical, 8)
                 .background(AisouTheme.headerBlue.ignoresSafeArea(edges: .top))
 
-                // 白色品牌区 + 版权更新提示
+                // 白色品牌区 + 版权更新提示 + 版本/实时更新提示
                 HStack(spacing: 8) {
                     Text("爱")
                         .font(.system(size: 18, weight: .heavy))
@@ -545,21 +571,51 @@ struct HomeView: View {
                         .frame(width: 32, height: 32)
                         .background(AisouTheme.warm)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    Text("爱搜影视")
-                        .font(.system(size: 23, weight: .heavy))
-                        .foregroundColor(AisouTheme.text)
-                    Button {
-                        showCopyright = true
-                    } label: {
-                        Text("版权更新提示")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(AisouTheme.gold)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color(hex: 0xFFF4DE))
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("爱搜影视")
+                                .font(.system(size: 22, weight: .heavy))
+                                .foregroundColor(AisouTheme.text)
+                            Button {
+                                showCopyright = true
+                            } label: {
+                                Text("版权更新提示")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(AisouTheme.gold)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2.5)
+                                    .background(Color(hex: 0xFFF4DE))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        HStack(spacing: 6) {
+                            Text("v\(AisouConstants.appVersion)")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(AisouTheme.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color(hex: 0xE7EEFF))
+                                .overlay(Capsule().stroke(Color(hex: 0xC9D8FF), lineWidth: 1))
+                                .clipShape(Capsule())
+                            if updateAvailable {
+                                Button {
+                                    if let url = AppUpdate.openURL(updateInfo) { openURL(url) }
+                                } label: {
+                                    Text(updateLabel)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(Color(hex: 0xC2410C))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color(hex: 0xFFE9D6))
+                                        .overlay(Capsule().stroke(Color(hex: 0xFFC69B), lineWidth: 1))
+                                        .clipShape(Capsule())
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
                     Spacer()
                     Button {
                         Task { await store.loadHome() }
