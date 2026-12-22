@@ -366,6 +366,8 @@ struct PlayerView: View {
     @State private var sourceIndex: Int
     @State private var episodeIndex: Int
     @State private var isPlaying = false
+    @State private var isLoading = false
+    @State private var isBuffering = false
     @State private var currentTime: Double = 0
     @State private var duration: Double = 0
     @State private var scrubTime: Double? = nil
@@ -420,6 +422,8 @@ struct PlayerView: View {
     }
 
     private var isDirect: Bool { currentEpisode?.isDirect == true && !playUrl.isEmpty }
+
+    private var showVideoLoading: Bool { isDirect && (isLoading || isBuffering) }
 
     var body: some View {
         ZStack {
@@ -672,17 +676,33 @@ struct PlayerView: View {
     private var controlsLayer: some View {
         ZStack {
             Color.black.opacity(0.22)
-            Button {
-                togglePlay()
-            } label: {
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 56, height: 56)
-                    .background(Color.black.opacity(0.5))
-                    .clipShape(Circle())
+            if showVideoLoading {
+                VStack(spacing: 8) {
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(1.15)
+                    Text("加载中…")
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.9))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .background(Color.black.opacity(0.5))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .allowsHitTesting(false)
+            } else {
+                Button {
+                    togglePlay()
+                } label: {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 56, height: 56)
+                        .background(Color.black.opacity(0.5))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             VStack {
                 Spacer()
@@ -813,6 +833,8 @@ struct PlayerView: View {
         guard isDirect, !playUrl.isEmpty, let url = URL(string: playUrl) else {
             player.pause()
             isPlaying = false
+            isLoading = false
+            isBuffering = false
             return
         }
         introHandled = false
@@ -822,6 +844,8 @@ struct PlayerView: View {
         duration = 0
         scrubTime = nil
         playerError = nil
+        isLoading = true
+        isBuffering = false
         player.allowsExternalPlayback = true
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.play()
@@ -850,10 +874,26 @@ struct PlayerView: View {
             }
             if let err = item.error {
                 playerError = "播放失败：\(err.localizedDescription)"
+                isLoading = false
+                isBuffering = false
+            } else if item.status == .failed {
+                isLoading = false
+                isBuffering = false
+            } else if item.status == .readyToPlay && player.timeControlStatus == .playing {
+                isLoading = false
             }
         }
         let playing = player.timeControlStatus == .playing
         if isPlaying != playing { isPlaying = playing }
+        let waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        if playing {
+            isLoading = false
+            if isBuffering { isBuffering = false }
+        } else if waiting {
+            isBuffering = true
+        } else if player.timeControlStatus == .paused && !isLoading {
+            isBuffering = false
+        }
 
         handleAutoSkip()
 

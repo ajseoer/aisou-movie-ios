@@ -30,6 +30,7 @@ final class AisouLocalStore {
     private func saveFavorites(_ list: [Movie]) {
         if let data = try? JSONEncoder().encode(list) {
             defaults.set(data, forKey: "aisou_favorites")
+            defaults.synchronize()
         }
     }
 
@@ -53,11 +54,14 @@ final class AisouLocalStore {
                                 sourceIndex: sourceIndex, updated: Date().timeIntervalSince1970), at: 0)
         if let data = try? JSONEncoder().encode(Array(list.prefix(60))) {
             defaults.set(data, forKey: "aisou_history")
+            // 同步落盘，避免播放后立即退出/杀进程时记录丢失
+            defaults.synchronize()
         }
     }
 
     func clearHistory() {
         defaults.removeObject(forKey: "aisou_history")
+        defaults.synchronize()
     }
 
     func searchHistory() -> [String] {
@@ -70,10 +74,12 @@ final class AisouLocalStore {
         var list = searchHistory().filter { $0 != w }
         list.insert(w, at: 0)
         defaults.set(Array(list.prefix(12)), forKey: "aisou_search_history")
+        defaults.synchronize()
     }
 
     func clearSearchHistory() {
         defaults.removeObject(forKey: "aisou_search_history")
+        defaults.synchronize()
     }
 }
 
