@@ -623,14 +623,15 @@ struct HomeView: View {
                     }
                     Spacer(minLength: 2)
                     Button {
-                        Task { await store.loadHome() }
+                        Task { await store.refreshAppSettings() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(AisouTheme.muted)
+                            .foregroundColor(store.homeLoading ? AisouTheme.accent : AisouTheme.muted)
                             .frame(width: 32, height: 36)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("刷新APP设置")
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -887,6 +888,10 @@ struct ProfileView: View {
                     profileRow("求片留言", action: onGbook)
                     Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("会员说明") { showInfo = true }
+                    Divider().background(AisouTheme.line).padding(.horizontal, 14)
+                    profileRow("刷新APP设置") {
+                        Task { await store.refreshAppSettings() }
+                    }
                     Divider().background(AisouTheme.line).padding(.horizontal, 14)
                     profileRow("检查更新", trailing: checkTrailing) {
                         guard !checkingUpdate else { return }

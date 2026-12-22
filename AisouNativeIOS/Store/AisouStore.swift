@@ -139,6 +139,26 @@ final class AisouStore: ObservableObject {
         homeLoading = false
     }
 
+    func refreshAppSettings() async {
+        await loadHome()
+        if loggedIn {
+            do {
+                member = try await api.me()
+            } catch let e as ApiError {
+                if e.status == 401 {
+                    api.clearAuth()
+                    member = nil
+                    loggedIn = false
+                }
+            } catch {}
+        }
+        if let err = homeError {
+            showToast("刷新失败：\(err)")
+        } else {
+            showToast("APP设置已刷新")
+        }
+    }
+
     func login(account: String, password: String) async throws -> Member {
         let m = try await api.login(account: account, password: password)
         member = m

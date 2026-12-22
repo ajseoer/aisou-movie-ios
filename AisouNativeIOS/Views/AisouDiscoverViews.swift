@@ -1096,7 +1096,7 @@ struct SearchView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .padding(.trailing, 12)
             }
-            .padding(.top, 6)
+            .padding(.top, 10)
             .padding(.bottom, 6)
 
             if !searched {
