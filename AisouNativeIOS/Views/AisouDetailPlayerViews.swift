@@ -380,6 +380,8 @@ struct PlayerView: View {
     @State private var dragMode = 0
     @State private var dragStartTime: Double = 0
     @State private var dragStartBrightness: CGFloat = 0.5
+    @State private var dragStartX: CGFloat = 0
+    @State private var dragStartVolume: Float = 1
     @State private var dragTargetTime: Double = 0
     @State private var introHandled = false
     @State private var outroHandled = false
@@ -768,6 +770,8 @@ struct PlayerView: View {
         if dragMode == 0 {
             dragStartTime = currentTime
             dragStartBrightness = UIScreen.main.brightness
+            dragStartX = value.startLocation.x
+            dragStartVolume = player.volume
             dragMode = abs(tx) >= abs(ty) ? 1 : 2
         }
         if dragMode == 1 {
@@ -777,11 +781,16 @@ struct PlayerView: View {
             let deltaSeconds = Int((target - dragStartTime).rounded())
             let prefix = deltaSeconds >= 0 ? "快进 +\(deltaSeconds)s" : "快退 \(deltaSeconds)s"
             showHud("\(prefix)\n\(formatTime(target)) / \(formatTime(duration))")
-        } else {
+        } else if dragStartX < size.width / 2 {
             let delta = Double(-ty / max(size.height, 1))
             let brightness = min(max(dragStartBrightness + CGFloat(delta), 0.02), 1.0)
             UIScreen.main.brightness = brightness
             showHud("亮度 \(Int((brightness * 100).rounded()))%")
+        } else {
+            let delta = Float(-ty / max(size.height, 1))
+            let volume = min(max(dragStartVolume + delta, 0), 1)
+            player.volume = volume
+            showHud("音量 \(Int((volume * 100).rounded()))%")
         }
         lastInteraction = Date()
     }
