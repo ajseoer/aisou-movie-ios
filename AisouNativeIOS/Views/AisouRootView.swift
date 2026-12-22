@@ -544,7 +544,7 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                     Spacer()
                     Button(action: onHistory) {
-                        Text("观看历史")
+                        Text("片库")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.white)
                     }
