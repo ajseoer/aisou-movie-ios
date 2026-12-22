@@ -423,32 +423,32 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            AisouTheme.surface.ignoresSafeArea()
             VStack(spacing: 0) {
                 if !isFullscreen {
                 HStack(spacing: 6) {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.white)
+                            .foregroundColor(AisouTheme.text)
                             .frame(width: 40, height: 40)
                     }
                     .buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(route.movie.title)
                             .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(AisouTheme.text)
                             .lineLimit(1)
                         Text(currentEpisode?.name ?? "")
                             .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.65))
+                            .foregroundColor(AisouTheme.muted)
                             .lineLimit(1)
                     }
                     Spacer()
                 }
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
-                .background(Color.black)
+                .background(AisouTheme.surface)
                 }
 
                 if isFullscreen {
@@ -581,9 +581,9 @@ struct PlayerView: View {
                 PlayerLayerView(player: player)
             } else {
                 VStack(spacing: 6) {
-                    Text("该剧集暂无原生播放线路").font(.system(size: 13)).foregroundColor(AisouTheme.muted)
+                    Text("该剧集暂无原生播放线路").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.82))
                     if episodes.count > 1 {
-                        Text("请切换其他剧集或线路").font(.system(size: 11)).foregroundColor(AisouTheme.faint)
+                        Text("请切换其他剧集或线路").font(.system(size: 11)).foregroundColor(Color.white.opacity(0.65))
                     }
                 }
             }
@@ -1024,6 +1024,6 @@ struct PlayerSettingsSheet: View {
                 .padding(16)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 }
