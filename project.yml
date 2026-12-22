@@ -15,8 +15,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ainiseo.movie.native
         PRODUCT_NAME: AisouMovie
-        MARKETING_VERSION: 4.0.1
-        CURRENT_PROJECT_VERSION: 41
+        MARKETING_VERSION: 4.0.2
+        CURRENT_PROJECT_VERSION: 42
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 爱搜影视
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

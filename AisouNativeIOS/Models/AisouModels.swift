@@ -269,8 +269,8 @@ struct ApiError: LocalizedError {
 enum AisouConstants {
     static let site = "https://movie.ainiseo.com"
     static let apiBase = "https://movie.ainiseo.com/app-api.php"
-    static let appVersion = "4.0.1"
-    static let appBuild = 41
+    static let appVersion = "4.0.2"
+    static let appBuild = 42
     static let wechat = "aisoboke"
 }
 
