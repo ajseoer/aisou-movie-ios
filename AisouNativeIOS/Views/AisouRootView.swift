@@ -11,6 +11,7 @@ private enum AppRoute {
     case topic(String)
     case newsDetail(String)
     case gbook
+    case profile
 }
 
 struct AisouRootView: View {
@@ -43,54 +44,61 @@ struct AisouRootView: View {
             AisouTheme.bg.ignoresSafeArea()
             switch current {
             case .main:
-                TabView(selection: $mainTab) {
-                    HomeView(
-                        onSearch: { push(.search) },
-                        onMovie: { push(.detail($0)) },
-                        onCategory: { key, typeId in
-                            categoryKey = key
-                            categoryTypeId = typeId
-                            categoryArea = ""
-                            categorySort = "time"
-                            goMain(1)
-                        },
-                        onRank: { goMain(2) },
-                        onNews: { goMain(3) },
-                        onTopics: { push(.topics) },
-                        onGbook: { push(.gbook) }
-                    )
-                    .tabItem { Label("首页", systemImage: "house.fill") }
-                    .tag(0)
+                VStack(spacing: 0) {
+                    Group {
+                        switch mainTab {
+                        case 0:
+                            HomeView(
+                                loggedIn: store.loggedIn,
+                                onLogin: { showAuth = true },
+                                onProfile: { push(.profile) },
+                                onSearch: { push(.search) },
+                                onMovie: { push(.detail($0)) },
+                                onCategory: { key, typeId in
+                                    categoryKey = key
+                                    categoryTypeId = typeId
+                                    categoryArea = ""
+                                    categorySort = "time"
+                                    goMain(1)
+                                },
+                                onRank: { goMain(2) },
+                                onNews: { goMain(3) },
+                                onTopics: { push(.topics) },
+                                onGbook: { push(.gbook) }
+                            )
+                        case 1:
+                            CategoryView(
+                                categories: store.home?.categories.isEmpty == false ? (store.home?.categories ?? []) : aisouDefaultCategories(),
+                                category: $categoryKey,
+                                selectedType: $categoryTypeId,
+                                selectedArea: $categoryArea,
+                                selectedSort: $categorySort,
+                                onMovie: { push(.detail($0)) }
+                            )
+                        case 2:
+                            RankView(onMovie: { push(.detail($0)) })
+                        default:
+                            NewsView(onNews: { push(.newsDetail($0)) })
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    CategoryView(
-                        categories: store.home?.categories.isEmpty == false ? (store.home?.categories ?? []) : aisouDefaultCategories(),
-                        category: $categoryKey,
-                        selectedType: $categoryTypeId,
-                        selectedArea: $categoryArea,
-                        selectedSort: $categorySort,
-                        onMovie: { push(.detail($0)) }
-                    )
-                    .tabItem { Label("分类", systemImage: "square.grid.2x2.fill") }
-                    .tag(1)
-
-                    RankView(onMovie: { push(.detail($0)) })
-                        .tabItem { Label("榜单", systemImage: "trophy.fill") }
-                        .tag(2)
-
-                    NewsView(onNews: { push(.newsDetail($0)) })
-                        .tabItem { Label("资讯", systemImage: "newspaper.fill") }
-                        .tag(3)
-
-                    ProfileView(
-                        onLogin: { showAuth = true },
-                        onLibrary: { push(.library(0)) },
-                        onTopics: { push(.topics) },
-                        onGbook: { push(.gbook) }
-                    )
-                    .tabItem { Label("我的", systemImage: "person.fill") }
-                    .tag(4)
+                    if mainTab != 4 {
+                        AisouBottomBarView(
+                            selected: mainTab == 0 ? "home" : (mainTab == 1 ? categoryKey : ""),
+                            onHome: { goMain(0) },
+                            onMovie: {
+                                categoryKey = "movie"; categoryTypeId = 0; categoryArea = ""; categorySort = "time"; goMain(1)
+                            },
+                            onSeries: {
+                                categoryKey = "series"; categoryTypeId = 0; categoryArea = ""; categorySort = "time"; goMain(1)
+                            },
+                            onVariety: {
+                                categoryKey = "variety"; categoryTypeId = 0; categoryArea = ""; categorySort = "time"; goMain(1)
+                            }
+                        )
+                    }
                 }
-                .tint(AisouTheme.accent)
 
             case .detail(let id):
                 DetailView(
@@ -134,6 +142,35 @@ struct AisouRootView: View {
 
             case .gbook:
                 GbookView(onBack: { pop() })
+
+            case .profile:
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        Button {
+                            pop()
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(AisouTheme.text)
+                                .frame(width: 38, height: 38)
+                        }
+                        .buttonStyle(.plain)
+                        Text("我的")
+                            .font(.system(size: 18, weight: .heavy))
+                            .foregroundColor(AisouTheme.text)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .background(AisouTheme.surface)
+                    ProfileView(
+                        onLogin: { showAuth = true },
+                        onLibrary: { push(.library(0)) },
+                        onTopics: { push(.topics) },
+                        onGbook: { push(.gbook) },
+                        showTopTitle: false
+                    )
+                }
             }
 
             if let toast = store.toast {
@@ -141,10 +178,10 @@ struct AisouRootView: View {
                     Spacer()
                     Text(toast)
                         .font(.system(size: 13))
-                        .foregroundColor(AisouTheme.text)
+                        .foregroundColor(.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .background(Color(hex: 0x2A2F3A).opacity(0.96))
+                        .background(Color(hex: 0x20242D).opacity(0.94))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .padding(.bottom, stack.count == 1 ? 78 : 30)
                 }
@@ -169,6 +206,44 @@ struct AisouRootView: View {
             UITabBar.appearance().standardAppearance = appearance
             UITabBar.appearance().scrollEdgeAppearance = appearance
         }
+    }
+}
+
+struct AisouBottomBarView: View {
+    let selected: String
+    let onHome: () -> Void
+    let onMovie: () -> Void
+    let onSeries: () -> Void
+    let onVariety: () -> Void
+
+    private func item(_ title: String, icon: String, key: String, action: @escaping () -> Void) -> some View {
+        let active = selected == key
+        return Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                Text(title)
+                    .font(.system(size: 11, weight: active ? .medium : .regular))
+            }
+            .foregroundColor(active ? AisouTheme.accent : AisouTheme.muted)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+        }
+        .buttonStyle(.plain)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(AisouTheme.line).frame(height: 1)
+            HStack(spacing: 0) {
+                item("首页", icon: "house.fill", key: "home", action: onHome)
+                item("电影", icon: "film.fill", key: "movie", action: onMovie)
+                item("电视剧", icon: "tv.fill", key: "series", action: onSeries)
+                item("综艺", icon: "sparkles.tv.fill", key: "variety", action: onVariety)
+            }
+            .background(AisouTheme.surface)
+        }
+        .background(AisouTheme.surface)
     }
 }
 
@@ -299,6 +374,21 @@ struct PosterCard: View {
     let movie: Movie
     var showMeta: Bool = true
 
+    private var badgeText: String {
+        movie.remarks.isEmpty ? movie.badge : movie.remarks
+    }
+
+    private var metaText: String {
+        var parts: [String] = []
+        if let area = movie.area, !area.isEmpty { parts.append(area) }
+        if !movie.genres.isEmpty {
+            parts.append(movie.genres.prefix(2).joined(separator: " "))
+        } else if !movie.typeName.isEmpty {
+            parts.append(movie.typeName)
+        }
+        return parts.joined(separator: " / ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
@@ -309,8 +399,8 @@ struct PosterCard: View {
                 VStack {
                     HStack {
                         Spacer()
-                        if !movie.remarks.isEmpty {
-                            Text(movie.remarks)
+                        if !badgeText.isEmpty {
+                            Text(badgeText)
                                 .font(.system(size: 9))
                                 .foregroundColor(.white)
                                 .lineLimit(1)
@@ -321,34 +411,31 @@ struct PosterCard: View {
                         }
                     }
                     Spacer()
-                    HStack {
-                        if let score = movie.score, score > 0 {
-                            Text(String(format: "%.1f", score))
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(AisouTheme.gold)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Color.black.opacity(0.72))
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        Spacer()
-                    }
                 }
                 .padding(6)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             if showMeta {
                 Text(movie.title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundColor(AisouTheme.text)
                     .lineLimit(1)
                     .padding(.top, 6)
-                Text(aisouMovieMeta(movie))
-                    .font(.system(size: 10))
-                    .foregroundColor(AisouTheme.faint)
-                    .lineLimit(1)
-                    .padding(.top, 2)
+                HStack(spacing: 4) {
+                    if let score = movie.score, score > 0 {
+                        Text(String(format: "%.1f", score))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(AisouTheme.warm)
+                    }
+                    if !metaText.isEmpty {
+                        Text(metaText)
+                            .font(.system(size: 11))
+                            .foregroundColor(AisouTheme.muted)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.top, 3)
             }
         }
     }
@@ -358,6 +445,11 @@ struct PosterCard: View {
 
 struct HomeView: View {
     @EnvironmentObject var store: AisouStore
+    @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    let loggedIn: Bool
+    let onLogin: () -> Void
+    let onProfile: () -> Void
     let onSearch: () -> Void
     let onMovie: (String) -> Void
     let onCategory: (String, Int) -> Void
@@ -369,32 +461,105 @@ struct HomeView: View {
     @State private var offsets: [String: Int] = [:]
     @State private var showCopyright = false
 
+    private var wide: Bool { hSizeClass == .regular }
+
+    private func sectionSymbol(_ category: String) -> String {
+        switch category {
+        case "movie": return "film"
+        case "series": return "tv"
+        case "variety": return "sparkles.tv"
+        case "anime": return "sparkles"
+        default: return "play.rectangle"
+        }
+    }
+
+    private func navTab(_ title: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 15, weight: active ? .bold : .medium))
+                    .foregroundColor(active ? AisouTheme.accent : AisouTheme.text)
+                    .lineLimit(1)
+                Rectangle()
+                    .fill(active ? AisouTheme.accent : Color.clear)
+                    .frame(width: 22, height: 2)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            Text("爱搜影视")
-                                .font(.system(size: 24, weight: .heavy))
-                                .foregroundColor(AisouTheme.text)
-                            Button {
-                                showCopyright = true
-                            } label: {
-                                Text("版权更新提示")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(AisouTheme.gold)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(AisouTheme.gold.opacity(0.16))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Text("电影 · 剧集 · 综艺 · 动漫 · 资讯")
-                            .font(.system(size: 11))
-                            .foregroundColor(AisouTheme.faint)
+                // 顶部蓝色工具栏
+                HStack(spacing: 8) {
+                    Button(action: onRank) {
+                        Text("榜单")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.white)
                     }
+                    .buttonStyle(.plain)
+                    Spacer()
+                    if loggedIn {
+                        Button(action: onProfile) {
+                            Text("我的")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button(action: onLogin) {
+                            Text("登录")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white)
+                        }
+                        .buttonStyle(.plain)
+                        Button(action: onLogin) {
+                            Text("注册")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button {
+                        if let url = URL(string: "https://movie.ainiseo.com/app/") { openURL(url) }
+                    } label: {
+                        Text("APP下载")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 6)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(AisouTheme.headerBlue.ignoresSafeArea(edges: .top))
+
+                // 白色品牌区 + 版权更新提示
+                HStack(spacing: 8) {
+                    Text("爱")
+                        .font(.system(size: 18, weight: .heavy))
+                        .foregroundColor(.white)
+                        .frame(width: 32, height: 32)
+                        .background(AisouTheme.warm)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Text("爱搜影视")
+                        .font(.system(size: 23, weight: .heavy))
+                        .foregroundColor(AisouTheme.text)
+                    Button {
+                        showCopyright = true
+                    } label: {
+                        Text("版权更新提示")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(AisouTheme.gold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color(hex: 0xFFF4DE))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                     Spacer()
                     Button {
                         Task { await store.loadHome() }
@@ -408,51 +573,63 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.bottom, 4)
+                .background(AisouTheme.surface)
 
-                Button(action: onSearch) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 14))
-                            .foregroundColor(AisouTheme.muted)
-                        Text("搜索电影、电视剧、综艺、动漫")
-                            .font(.system(size: 13))
-                            .foregroundColor(AisouTheme.faint)
-                        Spacer()
-                        Text("搜索")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(AisouTheme.accent)
-                    }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 11)
-                    .background(AisouTheme.surface)
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-
-                HStack(spacing: 8) {
-                    QuickEntryButton(title: "榜单", icon: "trophy.fill", action: onRank)
-                    QuickEntryButton(title: "专题", icon: "rectangle.stack.fill", action: onTopics)
-                    QuickEntryButton(title: "资讯", icon: "newspaper.fill", action: onNews)
-                    QuickEntryButton(title: "留言", icon: "bubble.left.and.bubble.right.fill", action: onGbook)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-
-                let cats = (store.home?.categories.isEmpty == false) ? (store.home?.categories ?? []) : aisouDefaultCategories()
+                // 横向栏目导航
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(cats) { cat in
-                            ChipButton(title: cat.name, selected: false) {
-                                onCategory(cat.key, 0)
-                            }
-                        }
+                    HStack(spacing: 0) {
+                        navTab("首页", active: true) {}
+                        navTab("电影") { onCategory("movie", 0) }
+                        navTab("电视剧") { onCategory("series", 0) }
+                        navTab("综艺") { onCategory("variety", 0) }
+                        navTab("动漫") { onCategory("anime", 0) }
+                        navTab("资讯", action: onNews)
+                        navTab("专题", action: onTopics)
+                        navTab("留言", action: onGbook)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 4)
                 }
-                .padding(.top, 14)
+                .background(AisouTheme.surface)
+
+                Rectangle().fill(AisouTheme.line).frame(height: 1)
+
+                // 搜索栏
+                HStack(spacing: 8) {
+                    Button(action: onSearch) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 14))
+                                .foregroundColor(AisouTheme.faint)
+                            Text("搜索电影、电视剧、综艺、动漫")
+                                .font(.system(size: 13))
+                                .foregroundColor(AisouTheme.faint)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 40)
+                        .background(Color.white)
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(AisouTheme.line, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onSearch) {
+                        Text("搜索")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 68, height: 40)
+                            .background(AisouTheme.headerBlue)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(AisouTheme.surface)
+
+                Rectangle().fill(AisouTheme.line).frame(height: 1)
 
                 if store.homeLoading && store.home == nil {
                     LoadingView().frame(height: 280)
@@ -462,93 +639,81 @@ struct HomeView: View {
                     }
                     .frame(height: 280)
                 } else if let home = store.home {
-                    if !home.featured.isEmpty {
-                        Text("影视推荐")
-                            .font(.system(size: 17, weight: .heavy))
-                            .foregroundColor(AisouTheme.text)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 18)
-                            .padding(.bottom, 8)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(home.featured.prefix(6)) { movie in
-                                    HeroCard(movie: movie)
-                                        .onTapGesture { onMovie(movie.id) }
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                        }
-                    }
-
+                    let cats = home.categories.isEmpty ? aisouDefaultCategories() : home.categories
                     ForEach(home.sections) { section in
                         let offset = offsets[section.id] ?? 0
                         let category = cats.first(where: { $0.key == section.category })
                         VStack(alignment: .leading, spacing: 0) {
-                            HStack(alignment: .center) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(section.title)
-                                        .font(.system(size: 17, weight: .heavy))
-                                        .foregroundColor(AisouTheme.text)
-                                    if !section.subtitle.isEmpty {
-                                        Text(section.subtitle)
-                                            .font(.system(size: 11))
-                                            .foregroundColor(AisouTheme.faint)
-                                    }
+                            HStack(alignment: .center, spacing: 8) {
+                                ZStack {
+                                    Circle().fill(AisouTheme.bg).frame(width: 30, height: 30)
+                                    Image(systemName: sectionSymbol(section.category))
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(AisouTheme.faint)
                                 }
+                                Text(section.title)
+                                    .font(.system(size: 18, weight: .heavy))
+                                    .foregroundColor(AisouTheme.text)
                                 Spacer()
                                 if section.items.count > 6 {
                                     Button("换一换") {
                                         let next = offset + 6
                                         offsets[section.id] = next < section.items.count ? next : 0
                                     }
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 11, weight: .medium))
                                     .foregroundColor(AisouTheme.muted)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(AisouTheme.bg)
+                                    .clipShape(Capsule())
                                     .buttonStyle(.plain)
-                                    .padding(.horizontal, 6)
                                 }
                                 Button("更多 ›") {
                                     onCategory(section.category, 0)
                                 }
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(AisouTheme.accent)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(AisouTheme.muted)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(AisouTheme.bg)
+                                .clipShape(Capsule())
                                 .buttonStyle(.plain)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 20)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 16)
 
-                            if let subs = category?.subtypes, !subs.isEmpty {
+                            if wide, let subs = category?.subtypes, !subs.isEmpty {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 8) {
-                                        ChipButton(title: "全部", selected: false) {
-                                            onCategory(section.category, 0)
-                                        }
+                                        ChipButton(title: "全部", selected: false) { onCategory(section.category, 0) }
                                         ForEach(subs) { sub in
-                                            ChipButton(title: sub.name, selected: false) {
-                                                onCategory(section.category, sub.id)
-                                            }
+                                            ChipButton(title: sub.name, selected: false) { onCategory(section.category, sub.id) }
                                         }
                                     }
-                                    .padding(.horizontal, 16)
+                                    .padding(.horizontal, 12)
                                 }
                                 .padding(.top, 8)
                             }
 
-                            let shown = aisouHomeShowItems(section.items, offset: offset)
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
+                            let takeCount = wide ? 12 : 6
+                            let shown = aisouHomeShowItems(section.items, offset: offset, limit: takeCount)
+                            let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 6 : 3)
+                            LazyVGrid(columns: columns, spacing: 12) {
                                 ForEach(shown) { movie in
                                     PosterCard(movie: movie)
                                         .onTapGesture { onMovie(movie.id) }
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 10)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 8)
                         }
                     }
                     Spacer(minLength: 24)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(AisouTheme.bg)
+        .background(AisouTheme.surface)
         .alert("版权更新提示", isPresented: $showCopyright) {
             Button("知道了", role: .cancel) {}
         } message: {
@@ -557,10 +722,10 @@ struct HomeView: View {
     }
 }
 
-private func aisouHomeShowItems(_ items: [Movie], offset: Int) -> [Movie] {
+private func aisouHomeShowItems(_ items: [Movie], offset: Int, limit: Int = 6) -> [Movie] {
     if items.isEmpty { return [] }
-    let dropped = Array(items.dropFirst(offset).prefix(6))
-    return dropped.isEmpty ? Array(items.prefix(6)) : dropped
+    let dropped = Array(items.dropFirst(offset).prefix(limit))
+    return dropped.isEmpty ? Array(items.prefix(limit)) : dropped
 }
 
 private struct QuickEntryButton: View {
@@ -629,6 +794,7 @@ struct ProfileView: View {
     let onLibrary: () -> Void
     let onTopics: () -> Void
     let onGbook: () -> Void
+    var showTopTitle: Bool = true
 
     @State private var showInfo = false
     @State private var updateInfo: AppUpdateInfo? = nil
@@ -646,11 +812,13 @@ struct ProfileView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("我的")
-                    .font(.system(size: 23, weight: .heavy))
-                    .foregroundColor(AisouTheme.text)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                if showTopTitle {
+                    Text("我的")
+                        .font(.system(size: 23, weight: .heavy))
+                        .foregroundColor(AisouTheme.text)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                }
 
                 if store.loggedIn {
                     loggedInCard
@@ -1057,7 +1225,7 @@ struct AuthView: View {
                 .padding(16)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 
     private func submit() {

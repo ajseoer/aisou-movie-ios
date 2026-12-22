@@ -9,7 +9,7 @@ struct AisouNativeIOSApp: App {
         WindowGroup {
             AisouRootView()
                 .environmentObject(store)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }

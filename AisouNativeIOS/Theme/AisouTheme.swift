@@ -13,17 +13,19 @@ extension Color {
 }
 
 enum AisouTheme {
-    static let bg = Color(hex: 0x08090D)
-    static let surface = Color(hex: 0x14171F)
-    static let surface2 = Color(hex: 0x1B1F29)
-    static let text = Color(hex: 0xF4F5F7)
-    static let muted = Color(hex: 0x9BA1AE)
-    static let faint = Color(hex: 0x6C7382)
-    static let line = Color(hex: 0x272C38)
-    static let accent = Color(hex: 0xFF4D4D)
-    static let warm = Color(hex: 0xFF8A3D)
-    static let gold = Color(hex: 0xF7C860)
-    static let green = Color(hex: 0x5EEAD4)
+    // 爱搜电影网浅色主题配色
+    static let bg = Color(hex: 0xF1F5F8)
+    static let surface = Color(hex: 0xFFFFFF)
+    static let surface2 = Color(hex: 0xE9EDF4)
+    static let text = Color(hex: 0x20242D)
+    static let muted = Color(hex: 0x74829B)
+    static let faint = Color(hex: 0x8A98AD)
+    static let line = Color(hex: 0xE3E9F1)
+    static let accent = Color(hex: 0x2862E5)
+    static let warm = Color(hex: 0xEC730C)
+    static let gold = Color(hex: 0xD97706)
+    static let green = Color(hex: 0x1F9D6B)
+    static let headerBlue = Color(hex: 0x5C7EEF)
 }
 
 extension View {
