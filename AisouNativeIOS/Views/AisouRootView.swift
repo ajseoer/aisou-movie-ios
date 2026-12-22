@@ -55,6 +55,7 @@ struct AisouRootView: View {
                                 loggedIn: store.loggedIn,
                                 onLogin: { showAuth = true },
                                 onProfile: { push(.profile) },
+                                onHistory: { push(.library(1)) },
                                 updateInfo: updateInfo,
                                 updateAvailable: updateAvailable,
                                 versionUpdate: versionUpdate,
@@ -482,6 +483,7 @@ struct HomeView: View {
     let loggedIn: Bool
     let onLogin: () -> Void
     let onProfile: () -> Void
+    let onHistory: () -> Void
     let updateInfo: AppUpdateInfo?
     let updateAvailable: Bool
     let versionUpdate: Bool
@@ -541,6 +543,12 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                     Spacer()
+                    Button(action: onHistory) {
+                        Text("观看历史")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.white)
+                    }
+                    .buttonStyle(.plain)
                     if loggedIn {
                         Button(action: onProfile) {
                             Text("我的")
