@@ -13,11 +13,9 @@ workflows:
           brew install xcodegen || brew upgrade xcodegen
       - name: Generate Xcode project
         script: |
-          cd AisouNativeIOS
           xcodegen generate
       - name: Build unsigned app
         script: |
-          cd AisouNativeIOS
           set -o pipefail
           xcodebuild \
             -project AisouNativeIOS.xcodeproj \
@@ -32,7 +30,6 @@ workflows:
             build
       - name: Package unsigned IPA
         script: |
-          cd AisouNativeIOS
           set -e
           APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           echo "APP_PATH=$APP_PATH"
@@ -43,5 +40,5 @@ workflows:
           zip -q -r AisouMovie-unsigned.ipa Payload
           ls -lh AisouMovie-unsigned.ipa
     artifacts:
-      - AisouNativeIOS/AisouMovie-unsigned.ipa
-      - AisouNativeIOS/build/Build/Products/Release-iphoneos/*.app
+      - AisouMovie-unsigned.ipa
+      - build/Build/Products/Release-iphoneos/*.app
