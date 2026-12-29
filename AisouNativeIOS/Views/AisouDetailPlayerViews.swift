@@ -361,6 +361,7 @@ struct PlayerView: View {
     @AppStorage("aisou_skip_outro") private var skipOutro = true
     @AppStorage("aisou_intro_seconds") private var introSeconds = 90
     @AppStorage("aisou_outro_seconds") private var outroSeconds = 60
+    @AppStorage("aisou_fullscreen_fill") private var fullscreenFill = true
 
     @State private var player = AVPlayer()
     @State private var sourceIndex: Int
@@ -584,7 +585,8 @@ struct PlayerView: View {
                 skipIntro: $skipIntro,
                 skipOutro: $skipOutro,
                 introSeconds: $introSeconds,
-                outroSeconds: $outroSeconds
+                outroSeconds: $outroSeconds,
+                fullscreenFill: $fullscreenFill
             )
             .presentationDetents([.medium, .large])
         }
@@ -594,7 +596,7 @@ struct PlayerView: View {
         ZStack {
             Color.black
             if isDirect && !playUrl.isEmpty {
-                PlayerLayerView(player: player)
+                PlayerLayerView(player: player, fillScreen: isFullscreen && fullscreenFill)
             } else {
                 VStack(spacing: 6) {
                     Text("该剧集暂无原生播放线路").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.82))
@@ -1013,18 +1015,29 @@ struct PlayerView: View {
 
 struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
+    let fillScreen: Bool
 
     func makeUIView(context: Context) -> AisouPlayerLayerView {
         let view = AisouPlayerLayerView()
         view.backgroundColor = .black
-        view.playerLayer.videoGravity = .resizeAspect
         view.playerLayer.player = player
+        applyGravity(to: view)
         return view
     }
 
     func updateUIView(_ uiView: AisouPlayerLayerView, context: Context) {
         uiView.playerLayer.player = player
-        uiView.playerLayer.videoGravity = .resizeAspect
+        applyGravity(to: uiView)
+    }
+
+    private func applyGravity(to view: AisouPlayerLayerView) {
+        let gravity: AVLayerVideoGravity = fillScreen ? .resizeAspectFill : .resizeAspect
+        if view.playerLayer.videoGravity != gravity {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            view.playerLayer.videoGravity = gravity
+            CATransaction.commit()
+        }
     }
 }
 
@@ -1052,6 +1065,7 @@ struct PlayerSettingsSheet: View {
     @Binding var skipOutro: Bool
     @Binding var introSeconds: Int
     @Binding var outroSeconds: Int
+    @Binding var fullscreenFill: Bool
 
     var body: some View {
         ZStack {
@@ -1069,6 +1083,18 @@ struct PlayerSettingsSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
+                        Toggle(isOn: $fullscreenFill) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("全屏铺满屏幕")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(AisouTheme.text)
+                                Text("按当前手机屏幕比例等比铺满，关闭后保持视频原始比例")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(AisouTheme.muted)
+                            }
+                        }
+                        .tint(AisouTheme.accent)
+                        Divider().background(AisouTheme.line)
                         Toggle(isOn: $skipIntro) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("跳过片头")
