@@ -433,44 +433,41 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             AisouTheme.surface.ignoresSafeArea()
-            VStack(spacing: 0) {
-                if !isFullscreen {
-                HStack(spacing: 6) {
-                    Button(action: onBack) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(AisouTheme.text)
-                            .frame(width: 40, height: 40)
-                    }
-                    .buttonStyle(.plain)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(route.movie.title)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(AisouTheme.text)
-                            .lineLimit(1)
-                        Text(currentEpisode?.name ?? "")
-                            .font(.system(size: 11))
-                            .foregroundColor(AisouTheme.muted)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                .padding(.top, 4)
-                .background(AisouTheme.surface)
-                }
 
-                if isFullscreen {
-                    videoStage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                } else {
+            if isFullscreen {
+                videoStage
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+            } else {
+                VStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        Button(action: onBack) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(AisouTheme.text)
+                                .frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(route.movie.title)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(AisouTheme.text)
+                                .lineLimit(1)
+                            Text(currentEpisode?.name ?? "")
+                                .font(.system(size: 11))
+                                .foregroundColor(AisouTheme.muted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+                    .background(AisouTheme.surface)
+
                     videoStage
                         .aspectRatio(16.0 / 9.0, contentMode: .fit)
                         .frame(maxWidth: .infinity)
-                }
 
-                if !isFullscreen {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(route.movie.title)
@@ -550,6 +547,7 @@ struct PlayerView: View {
             }
         }
         .statusBarHidden(isFullscreen)
+        .persistentSystemOverlays(isFullscreen ? .hidden : .automatic)
         .onAppear {
             originalScreenBrightness = UIScreen.main.brightness
             player.allowsExternalPlayback = true
@@ -632,6 +630,13 @@ struct PlayerView: View {
         .clipped()
     }
 
+    private var windowSafeAreaInsets: UIEdgeInsets {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow })?.safeAreaInsets ?? .zero
+    }
+
     private var fixedPlayerActions: some View {
         HStack(spacing: 8) {
             ZStack {
@@ -664,8 +669,8 @@ struct PlayerView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.trailing, 8)
-        .padding(.bottom, 8)
+        .padding(.trailing, (isFullscreen ? windowSafeAreaInsets.right : 0) + 8)
+        .padding(.bottom, (isFullscreen ? windowSafeAreaInsets.bottom : 0) + 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
@@ -745,9 +750,9 @@ struct PlayerView: View {
                         .foregroundColor(.white)
                         .monospacedDigit()
                 }
-                .padding(.leading, 10)
-                .padding(.trailing, 124)
-                .padding(.bottom, 6)
+                .padding(.leading, (isFullscreen ? windowSafeAreaInsets.left : 0) + 10)
+                .padding(.trailing, 124 + (isFullscreen ? windowSafeAreaInsets.right : 0))
+                .padding(.bottom, (isFullscreen ? windowSafeAreaInsets.bottom : 0) + 6)
             }
         }
     }
@@ -826,7 +831,7 @@ struct PlayerView: View {
     }
 
     private func applyOrientation(landscape: Bool) {
-        let mask: UIInterfaceOrientationMask = landscape ? .landscapeRight : .portrait
+        let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
         guard let windowScene = scene else { return }
