@@ -354,6 +354,7 @@ struct DetailView: View {
 
 struct PlayerView: View {
     @EnvironmentObject var store: AisouStore
+    @Environment(\.scenePhase) private var scenePhase
     let route: PlayerRoute
     let onBack: () -> Void
 
@@ -554,6 +555,13 @@ struct PlayerView: View {
             player.allowsExternalPlayback = true
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active {
+                saveProgressNow()
+                player.pause()
+                isPlaying = false
+            }
         }
         .onDisappear {
             if isFullscreen {
