@@ -44,9 +44,13 @@ struct RemoteImage: View {
     let url: String
     var contentMode: ContentMode = .fill
 
+    private var fixedUrl: String {
+        url.replacingOccurrences(of: "img.jisuimage.com", with: "img.jisuiiipop.com")
+    }
+
     var body: some View {
         GeometryReader { geo in
-            if let u = URL(string: url), !url.isEmpty {
+            if let u = URL(string: fixedUrl), !fixedUrl.isEmpty {
                 AsyncImage(url: u) { phase in
                     switch phase {
                     case .success(let image):
